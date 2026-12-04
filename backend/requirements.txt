@@ -49,12 +49,9 @@ MarkupSafe==3.0.4
 mdurl==0.1.2
 motor==3.7.1
 multidict==7.2.1
-numpy==2.5.4
 oauthlib==4.0.1
 openpyxl==3.1.5
 packaging==26.3
-pandas==3.1.1
-passlib==1.7.4
 pillow==13.0.0
 platformdirs==4.14.5
 propcache==0.5.4

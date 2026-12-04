@@ -72,6 +72,15 @@ overrides:
   # in >=11.1.1. Dev-only: @lhci/cli declares uuid@^8 but only calls
   # require('uuid').v4(), which 11.x still exports from its CJS build.
   uuid: ^11.1.1
+  # GHSA-j7r2-xppq-m353 and five sibling websocket-driver advisories (frame
+  # parsing DoS and message corruption); patched in >=0.8.2. Transitive via
+  # firebase > @firebase/database > faye-websocket. The app never imports the
+  # Realtime Database SDK, so this is a lockfile floor, not a bundle change.
+  websocket-driver: '>=0.8.2'
+  # GHSA-3g3m-2fjr-6pw4 / GHSA-qxr8-q827-836c (glob) and GHSA-c859-jr93-m5j4
+  # (minimatch <=11.0.7); patched in glob >=14.0.6, which pulls minimatch
+  # >=11.0.8. Build-time only, via @serwist/next.
+  glob@13: ^14.0.6
 
 # pnpm audit evaluates upstream declared ranges even when the lockfile applies
 # the patched override. Each entry below is pinned above to a patched release.

@@ -8,6 +8,7 @@ allowBuilds:
 overrides:
   tar: '>=7.5.22'
   sharp: '>=0.35.5'
-  minimatch: '>=11.0.1'
+  minimatch: '>=11.0.8'
+  websocket-driver: '>=0.8.2'
   '@grpc/grpc-js': '>=1.13.6'
   uuid: '^11.1.1'
