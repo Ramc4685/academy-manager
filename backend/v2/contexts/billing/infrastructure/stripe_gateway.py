@@ -115,7 +115,6 @@ class RealStripeGateway(StripeGateway):
         webhook_secret: str,
         connect_webhook_secret: str | None = None,
         connect_client_id: str | None = None,
-        skip_signature_verify: bool = False,
     ) -> None:
         # Lazy import keeps the rest of the app importable without stripe
         # installed (tests use a fake gateway).
@@ -130,7 +129,6 @@ class RealStripeGateway(StripeGateway):
         if connect_webhook_secret and connect_webhook_secret not in self._webhook_secrets:
             self._webhook_secrets.append(connect_webhook_secret)
         self._connect_client_id = connect_client_id
-        self._skip_signature_verify = skip_signature_verify
 
     async def create_checkout_session(
         self,
@@ -431,21 +429,20 @@ class RealStripeGateway(StripeGateway):
     def verify_webhook(self, payload: bytes, signature: str) -> dict[str, object]:
         import json
 
-        if not self._skip_signature_verify:
-            # Raises SignatureVerificationError on mismatch. We discard the
-            # returned stripe.Event because in stripe-python >=15 StripeObject
-            # no longer subclasses dict; the handler requires a plain dict, so
-            # we parse the (now verified) raw payload instead.
-            last_exc: Exception | None = None
-            for secret in self._webhook_secrets:
-                try:
-                    self._stripe.Webhook.construct_event(payload, signature, secret)
-                    break
-                except Exception as exc:
-                    last_exc = exc
-            else:
-                assert last_exc is not None
-                raise last_exc
+        # Raises SignatureVerificationError on mismatch. We discard the
+        # returned stripe.Event because in stripe-python >=15 StripeObject
+        # no longer subclasses dict; the handler requires a plain dict, so
+        # we parse the (now verified) raw payload instead.
+        last_exc: Exception | None = None
+        for secret in self._webhook_secrets:
+            try:
+                self._stripe.Webhook.construct_event(payload, signature, secret)
+                break
+            except Exception as exc:
+                last_exc = exc
+        else:
+            assert last_exc is not None
+            raise last_exc
         return json.loads(payload)  # type: ignore[no-any-return]
 
     async def retrieve_checkout_session(
