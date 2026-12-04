@@ -1,6 +1,6 @@
 # security-hardening
 
-PR: TBD
+PR: #1257
 
 ## What changed
 A security pass across the API, the web proxy, the mobile shell and the seed
