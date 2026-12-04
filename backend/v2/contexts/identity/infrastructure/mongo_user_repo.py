@@ -31,6 +31,7 @@ from backend.v2.contexts.identity.domain.errors import (
     CoachHasFutureSessions,
     ParentHasLiveChildren,
     RoleRevocationFailed,
+    SharedAccountEmailLocked,
     UserCreateFailed,
     UserEmailAlreadyExists,
     UserEmailUpdateFailed,
@@ -1067,6 +1068,8 @@ class MongoUserRepository:
             previous_email = str(before.get("email") or before.get("normalized_email") or "")
             unchanged = bool(previous_email) and normalize_email(previous_email) == email
             await self._ensure_email_available(email, exclude_user_id=user_id)
+            if not unchanged:
+                await self._assert_email_not_shared(before, academy_id=academy_id)
             auth_uid = self._firebase_uid(before)
             if auth_uid and not unchanged:
                 email_change = (auth_uid, email)
@@ -1249,6 +1252,27 @@ class MongoUserRepository:
                 {"status": 1},
             )
         }
+
+    async def _assert_email_not_shared(self, doc: dict[str, Any], *, academy_id: str) -> None:
+        """Refuse an email change on an account another tenant depends on.
+
+        Any membership in another academy counts, whatever its status: an
+        invited or suspended membership becomes a live one without this
+        academy's say. So does an active platform role, which is not tied to
+        an academy at all.
+        """
+        if await self._membership_statuses_elsewhere(doc, academy_id=academy_id):
+            raise SharedAccountEmailLocked(
+                "This person also belongs to another academy, so their sign-in email "
+                "cannot be changed here. They can change it themselves, or contact support."
+            )
+        aliases = list(self._membership_aliases(doc))
+        if aliases and await self._db["platform_roles"].find_one(
+            {"user_id": {"$in": aliases}, "status": "active"}, {"_id": 1}
+        ):
+            raise SharedAccountEmailLocked(
+                "This person holds a platform role, so their sign-in email cannot be changed here."
+            )
 
     async def _assert_not_last_owner(self, doc: dict[str, Any], *, academy_id: str) -> None:
         """Refuse a change that would leave the academy with no live owner (#553).

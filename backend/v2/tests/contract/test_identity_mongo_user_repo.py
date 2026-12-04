@@ -649,6 +649,96 @@ async def test_changing_the_email_updates_firebase(db, monkeypatch) -> None:
     assert firebase.email_updates == [("fb-uid-9", "corrected@example.com")]
 
 
+async def _attempt_email_takeover(db, monkeypatch) -> _RecordingFirebase:
+    from backend.v2.contexts.identity.application.use_cases.admin_directory import (
+        UpdateAdminUserCommand,
+    )
+    from backend.v2.contexts.identity.domain.errors import SharedAccountEmailLocked
+
+    firebase = _RecordingFirebase()
+    monkeypatch.setattr(user_repo_module, "get_firebase_admin_adapter", lambda: firebase)
+    repo = MongoUserRepository(db, default_academy_id="academy-b")
+
+    with pytest.raises(SharedAccountEmailLocked):
+        await repo.update_admin_user(
+            "roster-parent-9",
+            UpdateAdminUserCommand(
+                email="attacker@example.com",
+                actor_id="admin-1",
+                reason="takeover",
+            ),
+            academy_id="academy-b",
+        )
+    return firebase
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("other_status", ["active", "invited", "suspended"])
+async def test_email_change_is_refused_when_another_academy_holds_a_membership(
+    db, monkeypatch, other_status: str
+) -> None:
+    """The `users` row and its Firebase login are shared, and claims resolve by
+    email. An academy-b admin who could repoint this email would inherit the
+    person's academy-c membership through the set-password link."""
+    await _seed_editable_parent(db)
+    await db["academy_memberships"].insert_one(
+        {
+            "academy_id": "academy-c",
+            "user_id": "fb-uid-9",
+            "roles": ["owner"],
+            "status": other_status,
+        }
+    )
+
+    firebase = await _attempt_email_takeover(db, monkeypatch)
+
+    assert firebase.email_updates == []
+    stored = await db["users"].find_one({"user_id": "roster-parent-9"})
+    assert stored["normalized_email"] == "parent@example.com"
+
+
+@pytest.mark.asyncio
+async def test_email_change_is_refused_for_a_platform_role_holder(db, monkeypatch) -> None:
+    await _seed_editable_parent(db)
+    await db["platform_roles"].insert_one(
+        {"user_id": "fb-uid-9", "role": "platform_admin", "status": "active"}
+    )
+
+    firebase = await _attempt_email_takeover(db, monkeypatch)
+
+    assert firebase.email_updates == []
+    stored = await db["users"].find_one({"user_id": "roster-parent-9"})
+    assert stored["normalized_email"] == "parent@example.com"
+
+
+@pytest.mark.asyncio
+async def test_a_shared_account_can_still_be_renamed_with_the_same_email(db, monkeypatch) -> None:
+    from backend.v2.contexts.identity.application.use_cases.admin_directory import (
+        UpdateAdminUserCommand,
+    )
+
+    firebase = _RecordingFirebase()
+    monkeypatch.setattr(user_repo_module, "get_firebase_admin_adapter", lambda: firebase)
+    await _seed_editable_parent(db)
+    await db["academy_memberships"].insert_one(
+        {"academy_id": "academy-c", "user_id": "fb-uid-9", "roles": ["parent"], "status": "active"}
+    )
+    repo = MongoUserRepository(db, default_academy_id="academy-b")
+
+    updated = await repo.update_admin_user(
+        "roster-parent-9",
+        UpdateAdminUserCommand(
+            email="parent@example.com",
+            display_name="Parent Renamed",
+            actor_id="admin-1",
+            reason="name fix",
+        ),
+        academy_id="academy-b",
+    )
+
+    assert updated is not None and updated.display_name == "Parent Renamed"
+
+
 # ---------------------------------------------------------------------------
 # Role replacement must reach the SaaS source of truth
 # ---------------------------------------------------------------------------

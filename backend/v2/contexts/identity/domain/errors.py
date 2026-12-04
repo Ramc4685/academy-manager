@@ -177,6 +177,21 @@ class UserOutsideAcademy(DomainError):
     status_code = 409
 
 
+class SharedAccountEmailLocked(DomainError):
+    """The sign-in email of an account other academies also rely on cannot be
+    changed from one academy.
+
+    The `users` row and its Firebase login are shared by every academy the
+    person belongs to, and claims are resolved by email. An admin of academy A
+    who could repoint that email to a mailbox they control would receive the
+    set-password link and inherit the person's memberships in academy B, and
+    any platform role, along with it.
+    """
+
+    code = "Identity.SharedAccountEmailLocked"
+    status_code = 409
+
+
 class InvalidPublicPageSettings(DomainError):
     """A public-page settings update failed validation (unknown key, wrong
     type, unknown price period, a non-http(s) privacy link)."""
