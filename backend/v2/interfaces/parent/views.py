@@ -7,9 +7,9 @@ or admin-only fields. Per docs/security-matrix.md.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from backend.v2.contexts.enrollment.application.use_cases.person_lifecycle import (
     PersonLifecycle,
@@ -24,26 +24,29 @@ from backend.v2.shared.comms import MAX_ACADEMY_MESSAGE_BODY
 # --- Onboarding ---
 
 
+# These two models also serialise stored applications back to the parent, so
+# the bounds sit well above anything the wizard accepts today: they exist to
+# stop multi-megabyte drafts, not to tighten the form.
 class ParentProfileView(BaseModel):
-    first_name: str = ""
-    last_name: str = ""
-    email: str | None = None
-    phone: str = ""
+    first_name: str = Field(default="", max_length=200)
+    last_name: str = Field(default="", max_length=200)
+    email: str | None = Field(default=None, max_length=320)
+    phone: str = Field(default="", max_length=64)
     heard_from: str = Field(default="", max_length=80, pattern=r"^[A-Za-z0-9_.-]*$")
     #: L9 C2: the referral code the family arrived with (same token rule).
     referral_code: str = Field(default="", max_length=80, pattern=r"^[A-Za-z0-9_.-]*$")
 
 
 class ChildProfileView(BaseModel):
-    first_name: str = ""
-    last_name: str = ""
-    date_of_birth: str = ""
+    first_name: str = Field(default="", max_length=200)
+    last_name: str = Field(default="", max_length=200)
+    date_of_birth: str = Field(default="", max_length=32)
     skill_level: Literal["beginner", "intermediate", "advanced", ""] = ""
     # Optional on the DTO — the wizard autosaves partial drafts per step.
     # Completeness is enforced at checkout, not here. Issue #380.
-    emergency_contact_name: str = ""
-    emergency_contact_phone: str = ""
-    medical_notes: str = ""
+    emergency_contact_name: str = Field(default="", max_length=200)
+    emergency_contact_phone: str = Field(default="", max_length=64)
+    medical_notes: str = Field(default="", max_length=4000)
 
     @field_validator("date_of_birth")
     @classmethod
@@ -107,13 +110,31 @@ class ParentRegistrationList(BaseModel):
 class PatchApplicationRequest(BaseModel):
     parent_profile: ParentProfileView | None = None
     child_profile: ChildProfileView | None = None
-    selected_session_id: str | None = None
+    selected_session_id: str | None = Field(default=None, max_length=64)
     accept_waiver: bool = False
     # Required with ``accept_waiver``: typed full name and the consent box.
-    signer_name: str | None = None
+    signer_name: str | None = Field(default=None, max_length=120)
     consent: bool = False
     # waiver id -> {section key: initials} for sections marked [initials].
-    initials: dict[str, dict[str, str]] | None = None
+    initials: (
+        dict[
+            Annotated[str, StringConstraints(max_length=64)],
+            dict[
+                Annotated[str, StringConstraints(max_length=64)],
+                Annotated[str, StringConstraints(max_length=16)],
+            ],
+        ]
+        | None
+    ) = Field(default=None, max_length=20)
+
+    @field_validator("initials")
+    @classmethod
+    def _bounded_initials(
+        cls, value: dict[str, dict[str, str]] | None
+    ) -> dict[str, dict[str, str]] | None:
+        if value is not None and any(len(sections) > 50 for sections in value.values()):
+            raise ValueError("too many initialled sections")
+        return value
 
 
 class RegistrationWaiverItemView(BaseModel):

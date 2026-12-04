@@ -13822,31 +13822,37 @@
         "properties": {
           "date_of_birth": {
             "default": "",
+            "maxLength": 32,
             "title": "Date Of Birth",
             "type": "string"
           },
           "emergency_contact_name": {
             "default": "",
+            "maxLength": 200,
             "title": "Emergency Contact Name",
             "type": "string"
           },
           "emergency_contact_phone": {
             "default": "",
+            "maxLength": 64,
             "title": "Emergency Contact Phone",
             "type": "string"
           },
           "first_name": {
             "default": "",
+            "maxLength": 200,
             "title": "First Name",
             "type": "string"
           },
           "last_name": {
             "default": "",
+            "maxLength": 200,
             "title": "Last Name",
             "type": "string"
           },
           "medical_notes": {
             "default": "",
+            "maxLength": 4000,
             "title": "Medical Notes",
             "type": "string"
           },
@@ -27903,6 +27909,7 @@
           "email": {
             "anyOf": [
               {
+                "maxLength": 320,
                 "type": "string"
               },
               {
@@ -27913,6 +27920,7 @@
           },
           "first_name": {
             "default": "",
+            "maxLength": 200,
             "title": "First Name",
             "type": "string"
           },
@@ -27925,11 +27933,13 @@
           },
           "last_name": {
             "default": "",
+            "maxLength": 200,
             "title": "Last Name",
             "type": "string"
           },
           "phone": {
             "default": "",
+            "maxLength": 64,
             "title": "Phone",
             "type": "string"
           },
@@ -29305,9 +29315,17 @@
               {
                 "additionalProperties": {
                   "additionalProperties": {
+                    "maxLength": 16,
                     "type": "string"
                   },
+                  "propertyNames": {
+                    "maxLength": 64
+                  },
                   "type": "object"
+                },
+                "maxProperties": 20,
+                "propertyNames": {
+                  "maxLength": 64
                 },
                 "type": "object"
               },
@@ -29330,6 +29348,7 @@
           "selected_session_id": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -29341,6 +29360,7 @@
           "signer_name": {
             "anyOf": [
               {
+                "maxLength": 120,
                 "type": "string"
               },
               {

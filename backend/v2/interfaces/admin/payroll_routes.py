@@ -18,6 +18,7 @@ from backend.v2.interfaces.admin.views import (
 )
 from backend.v2.shared.auth.claims import AuthClaims
 from backend.v2.shared.http import require_owner
+from backend.v2.shared.security.spreadsheet import neutralise_formulas
 from backend.v2.shared.time.academy_timezone import resolve_academy_clock_timezone
 
 #: Spreadsheet role per line basis, shared with the period export.
@@ -290,6 +291,7 @@ async def export_monthly_payroll_xlsx(
         ws.append([])
     ws.append(["", "Grand total", grand_total / 100])
     buf = io.BytesIO()
+    neutralise_formulas(wb)
     wb.save(buf)
     buf.seek(0)
     return StreamingResponse(

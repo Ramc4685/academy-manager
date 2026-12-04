@@ -44,6 +44,7 @@ from backend.v2.interfaces.admin.views import (
 )
 from backend.v2.shared.auth.claims import AuthClaims
 from backend.v2.shared.http import DomainError, require_owner
+from backend.v2.shared.security.spreadsheet import neutralise_formulas
 
 router = APIRouter(tags=["admin.payout-periods"])
 
@@ -566,6 +567,7 @@ async def export_payout_period_xlsx(
         )
 
     buffer = io.BytesIO()
+    neutralise_formulas(wb)
     wb.save(buffer)
     buffer.seek(0)
     filename = f"payout-{view.coach_id}-{view.period_start:%Y%m%d}-{view.period_end:%Y%m%d}.xlsx"

@@ -9,6 +9,7 @@ here (see GAPS.md #3).
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import time
 from collections.abc import Awaitable, Callable
 from math import ceil
@@ -114,14 +115,48 @@ def _is_stripe_session_path(method: str, path: str) -> bool:
 
 
 def request_host(request: Request) -> str:
-    """The host the tenant resolver reads, lower-cased, port and trailing dot dropped."""
-    raw = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    """The host the tenant resolver reads, lower-cased, port and trailing dot dropped.
+
+    ``x-forwarded-host`` counts only when the request carries the proxy shared
+    secret, the same rule the tenant resolver applies. A direct caller cannot
+    otherwise name another academy's host and spend its per-host ceiling.
+    """
+    forwarded = request.headers.get("x-forwarded-host") if _from_trusted_proxy(request) else None
+    raw = forwarded or request.headers.get("host") or ""
     host = raw.split(",")[0].strip().lower()
     if host.startswith("["):  # IPv6 literal
         host = host.split("]")[0] + "]"
     else:
         host = host.split(":")[0]
     return host.rstrip(".") or "unknown"
+
+
+def _from_trusted_proxy(request: Request) -> bool:
+    state = getattr(getattr(request, "app", None), "state", None)
+    secret = getattr(state, "proxy_shared_secret", None)
+    if not secret:
+        # No secret configured (local dev, tests): there is no proxy to
+        # distinguish from, so keep the forwarded host as before.
+        return True
+    presented = request.headers.get(_PROXY_AUTH_HEADER)
+    return presented is not None and hmac.compare_digest(presented, secret)
+
+
+def _rate_key_for_ip(address: str) -> str:
+    """One key per IPv4 address, one per IPv6 /64.
+
+    A single subscriber routinely holds a whole /64, so keying on the full
+    IPv6 address would hand it 2**64 separate buckets.
+    """
+    try:
+        parsed = ipaddress.ip_address(address.strip())
+    except ValueError:
+        return address
+    if isinstance(parsed, ipaddress.IPv6Address):
+        if parsed.ipv4_mapped is not None:
+            return str(parsed.ipv4_mapped)
+        return str(ipaddress.ip_network((parsed, 64), strict=False))
+    return str(parsed)
 
 
 class InMemoryRateLimitMiddleware(BaseHTTPMiddleware):
@@ -242,12 +277,12 @@ class InMemoryRateLimitMiddleware(BaseHTTPMiddleware):
             if presented is not None and hmac.compare_digest(presented, self._proxy_shared_secret):
                 cf_connecting_ip = request.headers.get("cf-connecting-ip")
                 if cf_connecting_ip:
-                    return cf_connecting_ip
+                    return _rate_key_for_ip(cf_connecting_ip)
         fly_client_ip = request.headers.get("fly-client-ip")
         if fly_client_ip:
-            return fly_client_ip
+            return _rate_key_for_ip(fly_client_ip)
         if request.client is not None:
-            return request.client.host
+            return _rate_key_for_ip(request.client.host)
         return "unknown"
 
     def _evict_expired(self, now: float) -> None:
@@ -263,8 +298,10 @@ class InMemoryRateLimitMiddleware(BaseHTTPMiddleware):
         overflow = len(self._buckets) - self._max_buckets
         if overflow <= 0:
             return
-        oldest = sorted(self._buckets.items(), key=lambda item: item[1][0])
-        for key, _ in oldest[:overflow]:
+        # Least-hit first, then oldest: a flood of one-request keys must not
+        # push out (and so reset) a bucket that is busy counting real traffic.
+        coldest = sorted(self._buckets.items(), key=lambda item: (item[1][1], item[1][0]))
+        for key, _ in coldest[:overflow]:
             self._buckets.pop(key, None)
 
 
