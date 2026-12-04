@@ -45,7 +45,7 @@ BRAND = EmailBrand(
 )
 UNSUB = "https://portal.test/unsubscribe?t=abc"
 G1 = WhatsAppGroupLink(
-    label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Maithri",)
+    label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Leo",)
 )
 G2 = WhatsAppGroupLink(
     label="Intermediate @ YWCA", url="https://chat.whatsapp.com/BBB", child_names=("Arjun",)
@@ -81,7 +81,7 @@ def render_all(out: pathlib.Path) -> None:
         date_label="Thursday, September 3",
         program_name="Badminton Skill Pathway",
         children=(
-            _child("Maithri"),
+            _child("Leo"),
             _child(
                 "Arjun",
                 session_time="7:00 - 7:45 PM",
@@ -107,7 +107,7 @@ def render_all(out: pathlib.Path) -> None:
         parent_name="Priya",
         date_label="Thursday, September 3",
         program_name="Badminton Skill Pathway",
-        children=(_child("Maithri", cant_make_it_url=None),),
+        children=(_child("Leo", cant_make_it_url=None),),
         on_portal=False,
         dues=DuesView(
             amount="$60.00",
@@ -191,7 +191,7 @@ def render_all(out: pathlib.Path) -> None:
         *render_welcome_email(
             session=session,
             academy_name="BLNO Badminton",
-            student_name="Maithri",
+            student_name="Leo",
             coach_name="Coach Ravi",
         ),
     )

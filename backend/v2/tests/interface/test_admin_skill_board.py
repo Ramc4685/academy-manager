@@ -152,7 +152,7 @@ def _build_app(*, admin_persona: bool = True) -> FastAPI:
 
     async def list_admin_enrollments_for_session(session_id: str) -> list[dict[str, object]]:
         return [
-            {"student_id": "stu-1", "full_name": "Netra M"},
+            {"student_id": "stu-1", "full_name": "Grace M"},
             {"student_id": "stu-2", "full_name": "Jaya J"},
         ]
 

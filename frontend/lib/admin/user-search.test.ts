@@ -17,7 +17,7 @@ function user(overrides: Partial<AdminUserView>): AdminUserView {
 
 const USERS: AdminUserView[] = [
   user({ user_id: "usr_1", display_name: "Priya Raman", email: "priya@example.com" }),
-  user({ user_id: "usr_2", display_name: "Manoj Kumar", email: "manoj.k@example.com" }),
+  user({ user_id: "usr_2", display_name: "Alex Kumar", email: "manoj.k@example.com" }),
   user({
     user_id: "usr_3",
     display_name: "Sharanda Ellis",
@@ -67,7 +67,7 @@ describe("filterUsersBySearch (#839)", () => {
   });
 
   it("trims the query before matching", () => {
-    expect(filterUsersBySearch(USERS, "  Manoj  ").map((u) => u.user_id)).toEqual(["usr_2"]);
+    expect(filterUsersBySearch(USERS, "  Alex  ").map((u) => u.user_id)).toEqual(["usr_2"]);
   });
 
   it("returns nothing when no row matches", () => {

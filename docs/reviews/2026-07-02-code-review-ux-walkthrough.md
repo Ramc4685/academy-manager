@@ -48,7 +48,7 @@ Scope: all functional code merged since `5235a9f3` (PRs #253–#270: billing P0 
 
 ## Part 2 — UX walkthrough report
 
-Method: real sign-ins as parent (`manojedward.btech@gmail.com`), coach (`gowtham@blno.academy`), admin (`ramchand4685@gmail.com`); exercised the main pages and the risky interactions (autopay setup, pause, attendance, teaching plan, reconciliation, dues).
+Method: real sign-ins as parent (`parent01@example.com`), coach (`gowtham@blno.academy`), admin (`ramchand4685@gmail.com`); exercised the main pages and the risky interactions (autopay setup, pause, attendance, teaching plan, reconciliation, dues).
 
 ### Parent
 
@@ -68,7 +68,7 @@ Method: real sign-ins as parent (`manojedward.btech@gmail.com`), coach (`gowtham
 11. **Skill-vocabulary sprawl.** From one session a coach sees "Skill updates", "Skill Progress", "Skills" (per student), "Prepare", and "Open skill updates" — five entry points with overlapping names. Consolidate naming.
 12. **No bulk attendance.** 12 students = 12 taps of "Present"; typical class has most present. Add "Mark all present" then toggle exceptions. Also the Present/Absent state is color-only (no `aria-pressed`), invisible to screen readers.
 13. **Grouped skill gaps are noise at cohort start.** Each skill lists all 11 student names, three times over. Truncate to counts + "view students".
-14. **"Not placed in a level" with no action.** The teaching plan flags Shamshritha Shivanuri as unplaced but offers no way to place her or explanation of who can.
+14. **"Not placed in a level" with no action.** The teaching plan flags Clara Canary as unplaced but offers no way to place her or explanation of who can.
 15. Good: attendance feedback is instant and visible; note-saving says "Save note — parent will see this" (excellent transparency); "✓ Practicing recorded" confirms teaching-plan taps.
 
 ### Admin

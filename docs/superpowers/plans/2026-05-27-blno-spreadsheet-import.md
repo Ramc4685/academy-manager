@@ -534,8 +534,8 @@ Use:
 Admin: ramchand4685@gmail.com / Admin@12345
 Coach: gowtham@blno.academy / Coach@12345
 Coach: kishore@blno.academy / Coach@12345
-Parent: manojedward.btech@gmail.com / Parent@12345
-Parent: monaa1384@gmail.com / Parent@12345
+Parent: parent01@example.com / Parent@12345
+Parent: parent05@example.com / Parent@12345
 ```
 
 Verify:

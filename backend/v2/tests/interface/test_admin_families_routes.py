@@ -25,7 +25,7 @@ def _view() -> dict[str, Any]:
         "generated_at": "2026-09-10T15:00:00+00:00",
         "timezone": "America/Chicago",
         "today": "2026-09-10",
-        "parent": {"parent_id": "p-1", "name": "Sahaya", "email": "s@example.com", "phone": None},
+        "parent": {"parent_id": "p-1", "name": "Gray", "email": "s@example.com", "phone": None},
         "header": {
             "balance_cents": 6000,
             "open_invoice_count": 1,

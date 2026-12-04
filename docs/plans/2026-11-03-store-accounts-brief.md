@@ -4,7 +4,7 @@ Hand this whole file to the assistant. It is self-contained.
 
 ## 1. Background
 
-- **Who:** RamC Venkatasamy owns **Marvy Labs LLC**, a registered limited liability
+- **Who:** Reese Dummy owns **Marvy Labs LLC**, a registered limited liability
   company. Its website is **https://marvy-labs.com** (live; email for the domain runs
   through Cloudflare Email Routing).
 - **What:** Marvy Labs is about to publish a mobile app, **CourtMastr Academy**, to the

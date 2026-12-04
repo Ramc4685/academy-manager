@@ -1531,11 +1531,11 @@ test.describe("Rally admin shell", () => {
           {
             pause_request_id: "pause-1",
             parent_id: "parent-1",
-            parent_name: "Abhishek Ajithkumar",
+            parent_name: "Peyton Generic",
             parent_email: "abhishek@example.com",
             enrollment_id: "enr-1",
             student_id: "student-1",
-            student_name: "Aadhya Abhishek",
+            student_name: "Sam Generic",
             session_id: "session-1",
             session_title: "Junior Foundations",
             session_location: "Court 2",
@@ -1559,8 +1559,8 @@ test.describe("Rally admin shell", () => {
     await page.goto("/admin/pause-requests");
     await expect(page).toHaveURL(/\/admin\/inbox\?tab=pauses/, { timeout: 30_000 });
     const row = page.getByTestId("admin-pause-requests-row-pause-1");
-    await expect(row).toContainText("Abhishek Ajithkumar");
-    await expect(row).toContainText("Student: Aadhya Abhishek");
+    await expect(row).toContainText("Peyton Generic");
+    await expect(row).toContainText("Student: Sam Generic");
     await expect(row).toContainText("Junior Foundations");
     await expect(row).toContainText("Court 2");
     await expect(row).toContainText("Resume Jul 15, 2026");
@@ -1605,8 +1605,8 @@ test.describe("Rally admin shell", () => {
                 session_id: "session-1",
                 student_id: "student-1",
                 parent_id: "68b0f2c1a0b1c2d3e4f50011",
-                parent_name: "Abhishek Ajithkumar",
-                full_name: "Aadhya Abhishek",
+                parent_name: "Peyton Generic",
+                full_name: "Sam Generic",
                 status: "waiting",
                 position: 1,
                 joined_at: "2026-06-01T10:00:00Z",
@@ -1620,8 +1620,8 @@ test.describe("Rally admin shell", () => {
 
     await page.goto("/admin/inbox?tab=waitlist");
     const row = page.getByTestId("admin-waitlist-row-wait-1");
-    await expect(row).toContainText("Aadhya Abhishek");
-    await expect(row).toContainText("Abhishek Ajithkumar");
+    await expect(row).toContainText("Sam Generic");
+    await expect(row).toContainText("Peyton Generic");
     // #860: the raw Mongo id an admin can do nothing with.
     await expect(row).not.toContainText("68b0f2c1a0b1c2d3e4f50011");
     expect(errors, `App console errors on waitlist: ${errors.join("\n")}`).toEqual([]);
@@ -1641,7 +1641,7 @@ test.describe("Rally admin shell", () => {
             submitted_by: "parent-1",
             submitted_at: "2026-06-01T10:00:00Z",
             notice_window_met: true,
-            student_full_name: "Aadhya Abhishek",
+            student_full_name: "Sam Generic",
             recorded_by_admin: false,
             occurrence_session_title: "Junior Foundations",
             occurrence_start_at: "2026-06-04T23:00:00Z",
@@ -1652,7 +1652,7 @@ test.describe("Rally admin shell", () => {
 
     await page.goto("/admin/inbox?tab=absences");
     const row = page.getByTestId("admin-absences-row-notice-1");
-    await expect(row).toContainText("Aadhya Abhishek");
+    await expect(row).toContainText("Sam Generic");
     // #860: the row carried only an occurrence id before, so it showed neither.
     await expect(row).toContainText("Junior Foundations");
     await expect(row).not.toContainText("occ-7f3a9c");

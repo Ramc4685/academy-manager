@@ -19,7 +19,7 @@ Admin payments list shows Unassigned students and may show paid invoices without
 ## Verification
 
 - No verification recorded yet.
-- 2026-06-18T09:15:42: Fixed BLNO seed to create student/enrollment-owned tuition invoices and enriched admin payments invoice rows with student names. Verification: targeted tests passed (43 focused tests); ruff format/check passed for touched files; disposable BLNO seed DB had 0 invoices with missing student_id, Aadhya had current June invoice + 3 payment-history rows through MongoStudentRepository; launch_readiness_audit passed on disposable DB.
+- 2026-06-18T09:15:42: Fixed BLNO seed to create student/enrollment-owned tuition invoices and enriched admin payments invoice rows with student names. Verification: targeted tests passed (43 focused tests); ruff format/check passed for touched files; disposable BLNO seed DB had 0 invoices with missing student_id, Sam had current June invoice + 3 payment-history rows through MongoStudentRepository; launch_readiness_audit passed on disposable DB.
 ## Reusable Lessons
 
 - None recorded yet.

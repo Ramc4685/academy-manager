@@ -93,7 +93,7 @@ test.describe("QA defect regressions", () => {
           child_profile: {
             ...draftApplication.child_profile,
             first_name: "Kavan",
-            last_name: "Chandran",
+            last_name: "Staging",
           },
         }),
     );

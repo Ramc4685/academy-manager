@@ -372,7 +372,7 @@ test.describe("admin session creation and billing-rules settings UI", () => {
           {
             payment_id: "pay_65bd7fae",
             parent_id: "parent-1",
-            parent_name: "Abhishek Ajithkumar",
+            parent_name: "Peyton Generic",
             amount_cents: 6000,
             refunded_cents: 0,
             currency: "usd",
@@ -383,7 +383,7 @@ test.describe("admin session creation and billing-rules settings UI", () => {
           {
             payment_id: "pay_zelle_01",
             parent_id: "parent-2",
-            parent_name: "Murugesan KP",
+            parent_name: "Finley KP",
             amount_cents: 6000,
             refunded_cents: 0,
             currency: "usd",
@@ -404,9 +404,9 @@ test.describe("admin session creation and billing-rules settings UI", () => {
     await page.goto("/admin");
 
     const recentPayments = page.getByTestId("admin-dashboard-recent-payments");
-    await expect(recentPayments).toContainText("Abhishek Ajithkumar");
+    await expect(recentPayments).toContainText("Peyton Generic");
     await expect(recentPayments).toContainText("STRIPE");
-    await expect(recentPayments).toContainText("Murugesan KP");
+    await expect(recentPayments).toContainText("Finley KP");
     await expect(recentPayments).toContainText("ZELLE");
     await expect(recentPayments).not.toContainText("pay_65bd");
   });

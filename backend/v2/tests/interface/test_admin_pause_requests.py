@@ -24,7 +24,7 @@ def _seed_enrollment(admin_client, *, enrollment_id: str, student_id: str, paren
         student_id=student_id,
         academy_id="acad",
         parent_id=parent_id,
-        full_name="Aadhya Abhishek",
+        full_name="Sam Generic",
     )
 
 
@@ -33,10 +33,10 @@ def test_admin_pause_requests_include_pause_kind_and_resume_on(admin_client) -> 
         pause_request_id="pause-1",
         enrollment_id="enr-1",
         parent_id="parent-1",
-        parent_name="Abhishek Ajithkumar",
+        parent_name="Peyton Generic",
         parent_email="abhishek@example.com",
         student_id="student-1",
-        student_name="Aadhya Abhishek",
+        student_name="Sam Generic",
         session_id="session-1",
         session_title="Junior Foundations",
         session_location="Court 2",
@@ -53,9 +53,9 @@ def test_admin_pause_requests_include_pause_kind_and_resume_on(admin_client) -> 
     [request] = response.json()["requests"]
     assert request["pause_kind"] == "fixed"
     assert request["resume_on"] == "2026-07-15"
-    assert request["parent_name"] == "Abhishek Ajithkumar"
+    assert request["parent_name"] == "Peyton Generic"
     assert request["parent_email"] == "abhishek@example.com"
-    assert request["student_name"] == "Aadhya Abhishek"
+    assert request["student_name"] == "Sam Generic"
     assert request["session_title"] == "Junior Foundations"
     assert request["session_location"] == "Court 2"
     assert request["session_start_at"] == "2026-06-04T23:00:00Z"

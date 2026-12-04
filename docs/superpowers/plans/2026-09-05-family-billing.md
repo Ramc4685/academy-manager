@@ -323,7 +323,7 @@ def _alloc(payment_id="pay-1", stripe=True, method="card", amount=6000) -> Alloc
 
 def _facts(**kw) -> FamilyFacts:
     base = dict(
-        parent=ParentFacts(parent_id="p-1", name="Sahaya Vinodh", email="s@example.com", phone=None),
+        parent=ParentFacts(parent_id="p-1", name="Gray Mock", email="s@example.com", phone=None),
         students=(StudentFacts(student_id="s-1", name="Arjun", status="active", enrollments=(_enrollment(),)),),
         invoices=(_invoice(),),
         attempts=(),
@@ -1398,7 +1398,7 @@ async def _seed_family(db, acad: str, *, parent_id: str = "p-1") -> None:
         {
             "user_id": parent_id,
             "academy_id": acad,
-            "display_name": "Sahaya Vinodh",
+            "display_name": "Gray Mock",
             "email": "s@example.com",
             "phone": "555-0100",
             "roles": ["parent"],
@@ -1500,7 +1500,7 @@ async def test_full_family_view(db, acad) -> None:
 
     assert view is not None
     AdminFamilyBillingView.model_validate(view)  # shape matches the route model
-    assert view["parent"] == {"parent_id": "p-1", "name": "Sahaya Vinodh", "email": "s@example.com", "phone": "555-0100"}
+    assert view["parent"] == {"parent_id": "p-1", "name": "Gray Mock", "email": "s@example.com", "phone": "555-0100"}
     header = view["header"]
     assert header["balance_cents"] == 6000
     assert header["open_invoice_count"] == 1
@@ -2515,7 +2515,7 @@ def _view() -> dict[str, Any]:
         "generated_at": "2026-09-10T15:00:00+00:00",
         "timezone": "America/Chicago",
         "today": "2026-09-10",
-        "parent": {"parent_id": "p-1", "name": "Sahaya", "email": "s@example.com", "phone": None},
+        "parent": {"parent_id": "p-1", "name": "Gray", "email": "s@example.com", "phone": None},
         "header": {
             "balance_cents": 6000,
             "open_invoice_count": 1,
@@ -4126,7 +4126,7 @@ const FAMILY = {
   generated_at: "2026-09-10T15:00:00Z",
   timezone: "America/Chicago",
   today: "2026-09-10",
-  parent: { parent_id: "parent-1", name: "Sahaya Vinodh", email: "sahaya@example.com", phone: null },
+  parent: { parent_id: "parent-1", name: "Gray Mock", email: "sahaya@example.com", phone: null },
   header: {
     balance_cents: 7000,
     open_invoice_count: 1,
@@ -4252,7 +4252,7 @@ test.describe("Family billing", () => {
     await stubMemberships(page, ADMIN_USER_A, [ACADEMY_A]);
     await stubAcademy(page, ACADEMY_A);
     await page.route("**/api/v2/admin/billing/setup*", (route) =>
-      fulfillJson(route, { rows: [{ parent_id: "parent-1", parent_name: "Sahaya Vinodh", parent_email: "sahaya@example.com", students: [{ student_id: "stu-arjun", full_name: "Arjun" }], registration_state: "card_on_file", card_label: "Visa", card_last4: "4242", autopay_active_count: 1, autopay_eligible_count: 0, outstanding_balance_cents: 7000, charge_invoice_id: null, charge_amount_cents: 0, charge_autopay_eligible: false, last_invited_at: null }], summary: { total: 1, no_account: 0, account_no_card: 0, card_on_file: 1 }, next_cursor: null }),
+      fulfillJson(route, { rows: [{ parent_id: "parent-1", parent_name: "Gray Mock", parent_email: "sahaya@example.com", students: [{ student_id: "stu-arjun", full_name: "Arjun" }], registration_state: "card_on_file", card_label: "Visa", card_last4: "4242", autopay_active_count: 1, autopay_eligible_count: 0, outstanding_balance_cents: 7000, charge_invoice_id: null, charge_amount_cents: 0, charge_autopay_eligible: false, last_invited_at: null }], summary: { total: 1, no_account: 0, account_no_card: 0, card_on_file: 1 }, next_cursor: null }),
     );
     await page.goto("/admin/billing-setup");
     await expect(page).toHaveURL(/\/admin\/families$/);

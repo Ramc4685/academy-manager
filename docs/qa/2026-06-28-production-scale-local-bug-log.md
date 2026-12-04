@@ -313,7 +313,7 @@ Route: `/parent/payments`
 
 Workflow: Parent clicks `Billing portal`.
 
-Seeded Account: `manojedward.btech@gmail.com`
+Seeded Account: `parent01@example.com`
 
 Environment:
 

@@ -3,8 +3,8 @@
 PR: #641
 
 ## What changed
-Prod, BLNO, 2026-09-03: "Add to roster" for Harshith Bhaskar (Thu 6:45 PM
-Intermediate) failed with **"Harshith Bhaskar is already on this roster
+Prod, BLNO, 2026-09-03: "Add to roster" for Elena Placeholder (Thu 6:45 PM
+Intermediate) failed with **"Elena Placeholder is already on this roster
 (paused). Remove the existing enrollment first."** — but the roster showed no
 such row, the student page said "No active session enrollments", he was not
 on the session's Waitlist tab and there was no pause request. Nothing an admin
@@ -23,7 +23,7 @@ what "on the roster" means.
 - The student page's "Enrolled sessions" read (`mongo_student_repo.py`) was
   also active-only, so the paused enrollment was hidden there too.
 
-Harshith's enrollment (`enr_71e884b5e4b41e31f50f`) was paused on 2026-07-04 by
+Elena's enrollment (`enr_71e884b5e4b41e31f50f`) was paused on 2026-07-04 by
 an older pause path (lifecycle event has `billing_policy: null`, empty
 metadata) that wrote no waitlist entry, so the "look on the Waitlist tab"
 escape hatch did not exist for him either.
@@ -54,7 +54,7 @@ Tests: `test_existing_paused_enrollment_is_resumed_in_place`,
 the listing), `test_admin_roster_policy.py` (3 structural checks).
 
 ## Deploy notes
-- No migration. No data repair needed for Harshith: after deploy, either click
+- No migration. No data repair needed for Elena: after deploy, either click
   **Resume** on his (now visible) roster row or run "Add to roster" again —
   both resume `enr_71e884b5e4b41e31f50f` and reserve one seat (session was
   14/16).

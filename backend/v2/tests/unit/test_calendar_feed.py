@@ -52,7 +52,7 @@ def test_render_marks_cancelled_class_and_escapes_text() -> None:
         events=[
             FeedEvent(
                 uid="occ-1-stu-1@academy-manager",
-                title="No class — Maithri — Beginner",
+                title="No class — Leo — Beginner",
                 start_at=start,
                 end_at=start + timedelta(hours=1),
                 cancelled=True,
@@ -61,7 +61,7 @@ def test_render_marks_cancelled_class_and_escapes_text() -> None:
             ),
             FeedEvent(
                 uid="occ-2-stu-1@academy-manager",
-                title="Maithri — Beginner",
+                title="Leo — Beginner",
                 # naive datetimes are stored UTC
                 start_at=datetime(2026, 12, 22, 23, 0),
                 end_at=datetime(2026, 12, 23, 0, 0),

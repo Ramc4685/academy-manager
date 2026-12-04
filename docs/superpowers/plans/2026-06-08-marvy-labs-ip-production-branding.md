@@ -12,7 +12,7 @@
 
 ## Current Behavior Found
 
-- `README.md` and `LICENSE` identify `CourtMastr`, `RamC Venkatasamy / CourtMastr`, or `Licensor` as the owner.
+- `README.md` and `LICENSE` identify `CourtMastr`, `Reese Dummy / CourtMastr`, or `Licensor` as the owner.
 - `frontend/app/page.tsx` exposes `v2.0`, "v2 frontend", "Next v2", and a nonstandard `(c) 2026 - Academy Manager - v2.0` footer.
 - `backend/v2/main.py` exposes OpenAPI title `Academy Manager v2`.
 - `backend/pyproject.toml` and `frontend/README.md` describe the app as `v2`.
@@ -950,7 +950,7 @@ Next.js 15 App Router PWA for Academy Manager. See [ADR-0002](../docs/adr/0002-n
 Run:
 
 ```bash
-rg -n "RamC Venkatasamy|Copyright \\(c\\).*CourtMastr|Academy Manager v2|v2 frontend|v2\\.0|Next v2" README.md LICENSE frontend backend/pyproject.toml backend/v2/main.py
+rg -n "Reese Dummy|Copyright \\(c\\).*CourtMastr|Academy Manager v2|v2 frontend|v2\\.0|Next v2" README.md LICENSE frontend backend/pyproject.toml backend/v2/main.py
 ```
 
 Expected:
@@ -1073,7 +1073,7 @@ scripts/dev/test_result.py log marvy-labs-ip-protection-and-production-branding-
 Run:
 
 ```bash
-rg -n "v2 frontend|v2\\.0|Next v2|Academy Manager v2|RamC Venkatasamy|Copyright \\(c\\).*CourtMastr" frontend README.md LICENSE backend/v2/main.py backend/pyproject.toml
+rg -n "v2 frontend|v2\\.0|Next v2|Academy Manager v2|Reese Dummy|Copyright \\(c\\).*CourtMastr" frontend README.md LICENSE backend/v2/main.py backend/pyproject.toml
 ```
 
 Expected:

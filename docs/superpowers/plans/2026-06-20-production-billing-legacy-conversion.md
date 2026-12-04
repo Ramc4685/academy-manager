@@ -576,7 +576,7 @@ Required:
 
 ## Manual Smoke
 
-- Admin student Billing tab for Adhvik Saran or another previously failing row.
+- Admin student Billing tab for Maya Specimen or another previously failing row.
 - Record manual payment against converted pending invoice.
 - Confirm visible invoice label stays `BLNO-202605-b11917`, not only
   `inv-from-pay_28505f6db2b4a5b11917`.

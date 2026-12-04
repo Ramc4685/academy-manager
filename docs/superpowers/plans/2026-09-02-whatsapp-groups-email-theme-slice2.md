@@ -363,7 +363,7 @@ from backend.v2.contexts.communications.application.whatsapp_groups_block import
     render_whatsapp_groups_block,
 )
 
-L1 = WhatsAppGroupLink(label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Maithri",))
+L1 = WhatsAppGroupLink(label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Leo",))
 L2 = WhatsAppGroupLink(label="Intermediate @ YWCA", url="https://chat.whatsapp.com/BBB", child_names=("Arjun",))
 
 
@@ -376,7 +376,7 @@ def test_parent_block_lists_each_group_with_join_and_note() -> None:
     assert GROUP_BLOCK_HEADING in out
     assert out.count('href="https://chat.whatsapp.com/') == 2
     assert "Beginner @ YWCA" in out and "Intermediate @ YWCA" in out
-    assert "Maithri" in out and "Arjun" in out
+    assert "Leo" in out and "Arjun" in out
     assert out.count(">Join<") == 2
     assert PARENT_GROUP_NOTE in out
     assert COACH_GROUP_NOTE not in out
@@ -385,7 +385,7 @@ def test_parent_block_lists_each_group_with_join_and_note() -> None:
 def test_coach_block_uses_coach_note_and_no_child_names() -> None:
     out = render_whatsapp_groups_block([L1], persona="coach")
     assert COACH_GROUP_NOTE in out
-    assert "Maithri" not in out
+    assert "Leo" not in out
 
 
 def test_labels_are_escaped() -> None:
@@ -399,14 +399,14 @@ def test_dedupe_merges_same_url_and_keeps_order() -> None:
     dup = WhatsAppGroupLink(label="Beginner @ YWCA", url=L1.url, child_names=("Arjun",))
     merged = dedupe_group_links([L1, L2, dup])
     assert [m.url for m in merged] == [L1.url, L2.url]
-    assert merged[0].child_names == ("Maithri", "Arjun")
+    assert merged[0].child_names == ("Leo", "Arjun")
 
 
 def test_two_children_same_group_show_both_names_once() -> None:
     dup = WhatsAppGroupLink(label="Beginner @ YWCA", url=L1.url, child_names=("Arjun",))
     out = render_whatsapp_groups_block(dedupe_group_links([L1, dup]), persona="parent")
     assert out.count("Beginner @ YWCA") == 1
-    assert "Maithri &amp; Arjun" in out
+    assert "Leo &amp; Arjun" in out
 ```
 
 - [ ] **Step 2: Run to verify failure**
@@ -606,7 +606,7 @@ def test_variant_b_dues_wording_follows_overdue_flag() -> None:
 
 
 def test_whatsapp_block_rendered_between_cards_and_billing() -> None:
-    link = WhatsAppGroupLink(label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Maithri",))
+    link = WhatsAppGroupLink(label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Leo",))
     dues = DuesView(amount="$60.00", due_date="September 10", pay_url="https://p/pay")
     _, body = render_parent_digest(_view(whatsapp_groups=(link,), dues=dues))
     assert GROUP_BLOCK_HEADING in body and PARENT_GROUP_NOTE in body
@@ -803,7 +803,7 @@ and change `border-top:1px solid #e5e7eb` to `border-top:1px solid {LINE}` (make
 - [ ] **Step 5: Run tests**
 
 Run: `backend/.venv/bin/python -m pytest backend/v2/tests/application/test_parent_digest_renderer.py backend/v2/tests/unit/test_digest_unsubscribe_footer.py -q`
-Expected: all pass. If an existing test asserts the exact old greeting `"Good morning! Maithri has practice today"`, it still passes (single-child path unchanged).
+Expected: all pass. If an existing test asserts the exact old greeting `"Good morning! Leo has practice today"`, it still passes (single-child path unchanged).
 
 - [ ] **Step 6: Commit**
 
@@ -1284,7 +1284,7 @@ BRAND = EmailBrand(
     academy_name="BLNO Badminton", contact_email="hello@blno.test", contact_phone="(312) 555-0100"
 )
 UNSUB = "https://portal.test/unsubscribe?t=abc"
-G1 = WhatsAppGroupLink(label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Maithri",))
+G1 = WhatsAppGroupLink(label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Leo",))
 G2 = WhatsAppGroupLink(label="Intermediate @ YWCA", url="https://chat.whatsapp.com/BBB", child_names=("Arjun",))
 
 
@@ -1308,7 +1308,7 @@ def render_all(out: pathlib.Path) -> None:
     a = ParentDigestView(
         parent_name="Priya", date_label="Thursday, September 3", program_name="Badminton Skill Pathway",
         children=(
-            _child("Maithri"),
+            _child("Leo"),
             _child("Arjun", session_time="7:00 - 7:45 PM", session_label="Intermediate @ YWCA",
                    focus_skill="Backhand lift", focus_status="learning", level_name="Level 2",
                    skills_completed=2, skills_total=12, skills_left=10, levels_to_go=2),
@@ -1322,7 +1322,7 @@ def render_all(out: pathlib.Path) -> None:
 
     b = ParentDigestView(
         parent_name="Priya", date_label="Thursday, September 3", program_name="Badminton Skill Pathway",
-        children=(_child("Maithri", cant_make_it_url=None),), on_portal=False,
+        children=(_child("Leo", cant_make_it_url=None),), on_portal=False,
         dues=DuesView(amount="$60.00", due_date="August 10", pay_url="https://portal.test/pay", is_overdue=True),
         activate_url="https://portal.test/activate", reply_to="coach@blno.test",
         whatsapp_groups=(G1,),
@@ -1357,7 +1357,7 @@ def render_all(out: pathlib.Path) -> None:
         arrival_minutes_before=10, coach_contact_policy="Message the coach via the WhatsApp group.",
         absence_policy="Tell us by noon on the day.",
     )
-    write("welcome", *render_welcome_email(session=s, academy_name="BLNO Badminton", student_name="Maithri", coach_name="Coach Ravi"))
+    write("welcome", *render_welcome_email(session=s, academy_name="BLNO Badminton", student_name="Leo", coach_name="Coach Ravi"))
     print("rendered", sorted(p.name for p in out.glob("*.html")))
 
 
@@ -1505,8 +1505,8 @@ async def test_groups_cover_every_active_enrollment_not_just_today() -> None:
         view = await provider.build_view("parent-1", date(2026, 9, 3))
     assert view is not None
     assert view.whatsapp_groups == (
-        WhatsAppGroupLink(label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Maithri",)),
-        WhatsAppGroupLink(label="Saturday Open @ Gym", url="https://chat.whatsapp.com/BBB", child_names=("Maithri",)),
+        WhatsAppGroupLink(label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Leo",)),
+        WhatsAppGroupLink(label="Saturday Open @ Gym", url="https://chat.whatsapp.com/BBB", child_names=("Leo",)),
     )
 
 

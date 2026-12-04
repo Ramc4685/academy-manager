@@ -74,7 +74,7 @@ ACADEMY_TZ = "America/Chicago"
 CHICAGO = ZoneInfo(ACADEMY_TZ)
 
 ADMIN_EMAIL = os.environ.get("SAAS_STAGING_OWNER_EMAIL", "ramchand4685@gmail.com")
-ADMIN_NAME = "RamC Venkatasamy"
+ADMIN_NAME = "Reese Dummy"
 ADMIN_PASSWORD = "Admin@12345"
 COACH_PASSWORD = "Coach@12345"
 PARENT_PASSWORD = "Parent@12345"
@@ -156,8 +156,7 @@ def _wait_for_services(client: Any) -> None:
 
 def _firebase_signup(email: str, password: str, display_name: str) -> str | None:
     r = httpx.post(
-        f"{EMULATOR_URL}/identitytoolkit.googleapis.com/v1/accounts:signUp"
-        f"?key={EMULATOR_API_KEY}",
+        f"{EMULATOR_URL}/identitytoolkit.googleapis.com/v1/accounts:signUp?key={EMULATOR_API_KEY}",
         json={
             "email": email,
             "password": password,
@@ -200,9 +199,7 @@ def upsert_firebase_user(email: str, password: str, display_name: str) -> str:
             params={"email": email},
             timeout=5.0,
         )
-        uid = _firebase_signup(email, password, display_name) or _firebase_signin(
-            email, password
-        )
+        uid = _firebase_signup(email, password, display_name) or _firebase_signin(email, password)
         _mark_firebase_email_verified(uid)
         return uid
 
@@ -305,10 +302,10 @@ SESSIONS_DEF: list[dict[str, Any]] = [
 # *_paid  : None = not paid / not applicable
 ROSTER: list[tuple[Any, ...]] = [
     (
-        "Nigazhini Manoj",
-        "Manoj Edward",
-        "manojedward.btech@gmail.com",
-        "3095308920",
+        "Asha Example",
+        "Alex Example",
+        "parent01@example.com",
+        "3095550100",
         6,
         "beginner",
         "thu_beginner",
@@ -318,10 +315,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Athiksha Sakthivel",
-        "Sakthivel Shanmugam",
-        "sakthivelplan@gmail.com",
-        "3095326987",
+        "Ben Sample",
+        "Blake Sample",
+        "parent02@example.com",
+        "3095550101",
         9,
         "beginner",
         "wed_intermediate",
@@ -331,10 +328,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Arjun V",
-        "Viswanathan N",
-        "viswanathan.kn@gmail.com",
-        "3097507837",
+        "Chloe Tester",
+        "Casey Tester",
+        "parent03@example.com",
+        "3095550102",
         12,
         "intermediate",
         "wed_intermediate",
@@ -344,10 +341,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Surya Balakrishnan",
-        "Krishna Balakrishnan",
-        "krishnaswamib@gmail.com",
-        "2487033410",
+        "Dev Demo",
+        "Drew Demo",
+        "parent04@example.com",
+        "3095550103",
         12,
         "intermediate",
         "thu_intermediate",
@@ -357,10 +354,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Harshith Bhaskar",
-        "Mohana Anandhan",
-        "monaa1384@gmail.com",
-        "3093100227",
+        "Elena Placeholder",
+        "Emery Placeholder",
+        "parent05@example.com",
+        "3095550104",
         13,
         "beginner",
         "thu_intermediate",
@@ -370,10 +367,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Pradhyun Bhaskar",
-        "Mohana Anandhan",
-        "monaa1384@gmail.com",
-        "3093100227",
+        "Farid Placeholder",
+        "Emery Placeholder",
+        "parent05@example.com",
+        "3095550104",
         10,
         "beginner",
         "thu_intermediate",
@@ -383,10 +380,10 @@ ROSTER: list[tuple[Any, ...]] = [
         None,
     ),
     (
-        "Netra Murugesan Ramya",
-        "Murugesan Kollanur Palaniappan",
-        "kpmpalaniappan@gmail.com",
-        "3095315676",
+        "Grace Fixture",
+        "Finley Fixture",
+        "parent06@example.com",
+        "3095550105",
         7,
         "beginner",
         "wed_beginner",
@@ -396,10 +393,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Hannah Sahaya Vinodh",
-        "Sahaya Vinodh",
-        "sahayavinodh@gmail.com",
-        "3098077373",
+        "Hari Mock",
+        "Gray Mock",
+        "parent07@example.com",
+        "3095550106",
         11,
         "intermediate",
         "wed_intermediate",
@@ -409,10 +406,10 @@ ROSTER: list[tuple[Any, ...]] = [
         None,
     ),
     (
-        "Vrushali Kariveda",
-        "Rohith Kariveda",
-        "rohith.myway@gmail.com",
-        "8722029449",
+        "Isla Seed",
+        "Harper Seed",
+        "parent08@example.com",
+        "3095550107",
         6,
         "beginner",
         "thu_beginner",
@@ -422,10 +419,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Varshali Kariveda",
-        "Rohith Kariveda",
-        "rohith.myway@gmail.com",
-        "8722029449",
+        "Jon Seed",
+        "Harper Seed",
+        "parent08@example.com",
+        "3095550107",
         6,
         "beginner",
         "thu_beginner",
@@ -435,10 +432,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Sadhvi Amireddy",
-        "Uvaraju Amireddy",
-        "uvaraju.a@gmail.com",
-        "3095314079",
+        "Kavya Synthetic",
+        "Indigo Synthetic",
+        "parent09@example.com",
+        "3095550108",
         11,
         "beginner",
         "wed_intermediate",
@@ -448,10 +445,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Jaanvi",
-        "Raja Kakani",
-        "rkakani8j378b@gmail.com",
-        "7323575966",
+        "Liam Fictional",
+        "Jordan Fictional",
+        "parent10@example.com",
+        "3095550109",
         11,
         "beginner",
         "thu_intermediate",
@@ -461,10 +458,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Adhvik Saran",
-        "Saran Maharajan",
-        "saran.7176@gmail.com",
-        "3093070358",
+        "Maya Specimen",
+        "Kai Specimen",
+        "parent11@example.com",
+        "3095550110",
         8,
         "beginner",
         "thu_intermediate",
@@ -474,10 +471,10 @@ ROSTER: list[tuple[Any, ...]] = [
         None,
     ),
     (
-        "Jayaparthiban Jawaharbabu",
-        "Jawaharbabu Jeyaraman",
-        "jawaharbabuj@gmail.com",
-        "3098254798",
+        "Noah Trial",
+        "Logan Trial",
+        "parent12@example.com",
+        "3095550111",
         6,
         "beginner",
         "wed_beginner",
@@ -487,10 +484,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Benjamin D'Mello",
-        "Annalyn D'Mello",
-        "annalynvaz@hotmail.com",
-        "2242349703",
+        "Olivia Pattern",
+        "Morgan Pattern",
+        "parent13@example.com",
+        "3095550112",
         12,
         "beginner",
         "wed_intermediate",
@@ -500,10 +497,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Jia Vidharthi Manoj Kumar",
-        "Manoj Kumar M S",
-        "msmanojreg@gmail.com",
-        "3096125381",
+        "Priya Template",
+        "Nova Template",
+        "parent14@example.com",
+        "3095550113",
         12,
         "intermediate",
         "wed_intermediate",
@@ -513,10 +510,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Sakshi Kishore",
-        "Kishore Subbarao",
-        "kishoreraosubbarao@gmail.com",
-        "3095318717",
+        "Quinn Proxy",
+        "Oakley Proxy",
+        "parent15@example.com",
+        "3095550114",
         11,
         "beginner",
         "thu_intermediate",
@@ -526,10 +523,10 @@ ROSTER: list[tuple[Any, ...]] = [
         None,
     ),
     (
-        "Vehith Kishore",
-        "Kishore Subbarao",
-        "kishoreraosubbarao@gmail.com",
-        "3095318717",
+        "Ravi Proxy",
+        "Oakley Proxy",
+        "parent15@example.com",
+        "3095550114",
         7,
         "beginner",
         "wed_intermediate",
@@ -539,10 +536,10 @@ ROSTER: list[tuple[Any, ...]] = [
         None,
     ),
     (
-        "Akshaya Senthilkumar",
-        "Senthilkumar Mohan Raj",
-        "msenthilvpm@gmail.com",
-        "3098319331",
+        "Sara Standin",
+        "Parker Standin",
+        "parent16@example.com",
+        "3095550115",
         10,
         "beginner",
         "thu_beginner",
@@ -552,10 +549,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Viha Ramchand",
-        "RamC Venkatasamy",
+        "Theo Dummy",
+        "Reese Dummy",
         "ramchand4685@gmail.com",
-        "2488859243",
+        "3095550116",
         10,
         "beginner",
         "wed_intermediate",
@@ -565,10 +562,10 @@ ROSTER: list[tuple[Any, ...]] = [
         None,
     ),
     (
-        "Nilan Swaminathan Devi",
-        "Devi Kumar",
-        "devikv.devi@gmail.com",
-        "3092054252",
+        "Uma Model",
+        "Riley Model",
+        "parent18@example.com",
+        "3095550117",
         6,
         "beginner",
         "wed_beginner",
@@ -578,10 +575,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Aryan LK",
-        "Kumaran Thirunavukkarasu",
-        "kumar.thirunavukarasu1@gmail.com",
-        "3095315600",
+        "Victor Script",
+        "Sage Script",
+        "parent19@example.com",
+        "3095550118",
         7,
         "beginner",
         "wed_beginner",
@@ -591,10 +588,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Rihanth Sureshbabu",
-        "Sureshbabu Dhandapani",
-        "sureshbabu.dhandapani16@gmail.com",
-        "3097509549",
+        "Wren Stub",
+        "Taylor Stub",
+        "parent20@example.com",
+        "3095550119",
         8,
         "intermediate",
         "wed_intermediate",
@@ -604,10 +601,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Suhaas Velaga",
-        "Shravan Velaga",
-        "velaga.shravan@gmail.com",
-        "4255034059",
+        "Xavier Shadow",
+        "Umber Shadow",
+        "parent21@example.com",
+        "3095550120",
         6,
         "beginner",
         "thu_beginner",
@@ -617,10 +614,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Aishani Tummala",
-        "Sri Tummala",
-        "vasu.0145@gmail.com",
-        "2488859206",
+        "Yara Drill",
+        "Val Drill",
+        "parent22@example.com",
+        "3095550121",
         6,
         "beginner",
         "wed_beginner",
@@ -630,10 +627,10 @@ ROSTER: list[tuple[Any, ...]] = [
         None,
     ),
     (
-        "Anjana Sana",
-        "Adi Sekhara Reddy Sana",
-        "adisekharreddy@gmail.com",
-        "5756391240",
+        "Zane Rehearsal",
+        "Winter Rehearsal",
+        "parent23@example.com",
+        "3095550122",
         9,
         "beginner",
         "wed_beginner",
@@ -643,10 +640,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Abhishta Boddapati",
-        "Prashanth Boddapati",
-        "prasanthboddapati0805@gmail.com",
-        "3095335123",
+        "Anika Pilot",
+        "Yael Pilot",
+        "parent24@example.com",
+        "3095550123",
         10,
         "beginner",
         "wed_beginner",
@@ -656,10 +653,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Titiksha Vinothini Nirmalraj",
-        "Nirmalraj",
-        "nirmal16a@gmail.com",
-        "3095315537",
+        "Bodhi Probe",
+        "Zion Probe",
+        "parent25@example.com",
+        "3095550124",
         10,
         "beginner",
         "thu_intermediate",
@@ -669,10 +666,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Shamshritha Shivanuri",
-        "Prem Kumar Shivanuri",
-        "shivanuriprem@gmail.com",
-        "3092629464",
+        "Clara Canary",
+        "Arden Canary",
+        "parent26@example.com",
+        "3095550125",
         6,
         "beginner",
         "thu_beginner",
@@ -682,10 +679,10 @@ ROSTER: list[tuple[Any, ...]] = [
         None,
     ),
     (
-        "Prisha",
-        "Srinivasa Ramanujan",
-        "sudharsan1987@gmail.com",
-        "3092054741",
+        "Dylan Sandbox",
+        "Bellamy Sandbox",
+        "parent27@example.com",
+        "3095550126",
         6,
         "beginner",
         "wed_beginner",
@@ -695,10 +692,10 @@ ROSTER: list[tuple[Any, ...]] = [
         None,
     ),
     (
-        "Kabilan Chandran",
-        "Jayachandran Mallika Ramachandran",
-        "m.r.jayachandran@gmail.com",
-        "5623666960",
+        "Esha Staging",
+        "Cameron Staging",
+        "parent28@example.com",
+        "3095550127",
         14,
         "intermediate",
         "thu_intermediate",
@@ -708,10 +705,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Ethan Victor",
-        "Victor Rajan",
-        "mail2victors@gmail.com",
-        "3093972925",
+        "Felix Preview",
+        "Dakota Preview",
+        "parent29@example.com",
+        "3095550128",
         14,
         "intermediate",
         "thu_intermediate",
@@ -721,10 +718,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Diya Saggu",
-        "Anil Saggu",
-        "sr_anilkumar@yahoo.com",
-        "6307305638",
+        "Gia Draft",
+        "Ellis Draft",
+        "parent30@example.com",
+        "3095550129",
         8,
         "beginner",
         "wed_beginner",
@@ -734,10 +731,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Shakshitha Selvakumar",
-        "Selvakumar Ramaiyah",
-        "rselvakumarrsk@gmail.com",
-        "3095300305",
+        "Hugo Outline",
+        "Frankie Outline",
+        "parent31@example.com",
+        "3095550130",
         10,
         "intermediate",
         "thu_intermediate",
@@ -747,10 +744,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Yantraa Santosh",
-        "Santosh Subramanian",
-        "san6031@gmail.com",
-        "3095324552",
+        "Ines Sketch",
+        "Greer Sketch",
+        "parent32@example.com",
+        "3095550131",
         7,
         "beginner",
         "thu_beginner",
@@ -760,10 +757,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Vishwesh Srikanth",
-        "Srikanth Marikkannu",
-        "srimarikk@gmail.com",
-        "3096602532",
+        "Jai Scratch",
+        "Hollis Scratch",
+        "parent33@example.com",
+        "3095550132",
         15,
         "intermediate",
         "thu_intermediate",
@@ -773,10 +770,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Ananyhaa Sudhakar",
-        "Sudhakar Panneerselvam",
-        "f1sudhakar@gmail.com",
-        "2012388279",
+        "Kira Mockup",
+        "Jules Mockup",
+        "parent34@example.com",
+        "3095550133",
         13,
         "beginner",
         "thu_beginner",
@@ -786,10 +783,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Maithri Kandula",
-        "Mahesh Kandula",
-        "mahesh.kandula34@gmail.com",
-        "5713635113",
+        "Leo Paper",
+        "Kendall Paper",
+        "parent35@example.com",
+        "3095550134",
         6,
         "beginner",
         "thu_beginner",
@@ -799,10 +796,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Harini Manikandan",
-        "Mohana Divya Lalitha Gunasekaran",
-        "mohanadivya15@gmail.com",
-        "3095855661",
+        "Mira Practice",
+        "Lane Practice",
+        "parent36@example.com",
+        "3095550135",
         14,
         "beginner",
         "wed_intermediate",
@@ -812,10 +809,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Pooja Naran",
-        "Maran Mani",
-        "maran27.mani@gmail.com",
-        "3094344206",
+        "Nico Simulated",
+        "Marlow Simulated",
+        "parent37@example.com",
+        "3095550136",
         11,
         "beginner",
         "wed_intermediate",
@@ -825,10 +822,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Divina",
-        "David Jacob",
-        "davidgentleguy@gmail.com",
-        "3097504827",
+        "Opal Notional",
+        "Noel Notional",
+        "parent38@example.com",
+        "3095550137",
         13,
         "intermediate",
         "wed_intermediate",
@@ -838,10 +835,10 @@ ROSTER: list[tuple[Any, ...]] = [
         7000,
     ),
     (
-        "Radhesh Saravanan",
-        "Saravanan Ramakrishnan",
-        "saravananoff@hotmail.com",
-        "3095320232",
+        "Pia Nominal",
+        "Onyx Nominal",
+        "parent39@example.com",
+        "3095550138",
         12,
         "beginner",
         "thu_beginner",
@@ -851,10 +848,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Dhanesh Saravanan",
-        "Saravanan Ramakrishnan",
-        "saravananoff@hotmail.com",
-        "3095320232",
+        "Rhea Nominal",
+        "Onyx Nominal",
+        "parent39@example.com",
+        "3095550138",
         10,
         "beginner",
         "thu_beginner",
@@ -864,10 +861,10 @@ ROSTER: list[tuple[Any, ...]] = [
         None,
     ),
     (
-        "Aadhya Abhishek",
-        "Abhishek Ajithkumar",
-        "abhishekak.off@gmail.com",
-        "3095315171",
+        "Sam Generic",
+        "Peyton Generic",
+        "parent40@example.com",
+        "3095550139",
         7,
         "beginner",
         "wed_beginner",
@@ -877,10 +874,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Kavishayashree Senthilkumar",
-        "Senthilkumar Krishnan",
-        "spsfamily7428@gmail.com",
-        "3096848687",
+        "Tara Ersatz",
+        "Quincy Ersatz",
+        "parent41@example.com",
+        "3095550140",
         7,
         "beginner",
         "wed_beginner",
@@ -890,10 +887,10 @@ ROSTER: list[tuple[Any, ...]] = [
         6000,
     ),
     (
-        "Riaan Pitale",
-        "Rashmi Pitale",
-        "rashmi.luniya@gmail.com",
-        "3095313691",
+        "Veda Decoy",
+        "Rowan Decoy",
+        "parent42@example.com",
+        "3095550141",
         8,
         "beginner",
         "thu_beginner",
@@ -1068,12 +1065,8 @@ def main() -> None:
     print("\n[blno-seed] 1/9  Firebase accounts...", file=sys.stderr)
 
     admin_uid = upsert_firebase_user(ADMIN_EMAIL, ADMIN_PASSWORD, ADMIN_NAME)
-    gowtham_uid = upsert_firebase_user(
-        "gowtham@blno.academy", COACH_PASSWORD, "Gowtham"
-    )
-    kishore_uid = upsert_firebase_user(
-        "kishore@blno.academy", COACH_PASSWORD, "Kishore Subbarao"
-    )
+    gowtham_uid = upsert_firebase_user("gowtham@blno.academy", COACH_PASSWORD, "Gowtham")
+    kishore_uid = upsert_firebase_user("kishore@blno.academy", COACH_PASSWORD, "Oakley Proxy")
     print(f"  admin   {ADMIN_EMAIL} -> {admin_uid}", file=sys.stderr)
     print(f"  coach   gowtham@blno.academy -> {gowtham_uid}", file=sys.stderr)
     print(f"  coach   kishore@blno.academy -> {kishore_uid}", file=sys.stderr)
@@ -1088,7 +1081,7 @@ def main() -> None:
             pre_uid: str | None = None
             if parent_email == ADMIN_EMAIL:
                 pre_uid = admin_uid
-            elif parent_email == "kishoreraosubbarao@gmail.com":
+            elif parent_email == "parent15@example.com":
                 pre_uid = kishore_uid
             parent_meta[parent_email] = {
                 "name": parent_name,
@@ -1163,9 +1156,7 @@ def main() -> None:
     # ── 3. Users + memberships ────────────────────────────────────────────────
     print("[blno-seed] 3/9  Users + memberships...", file=sys.stderr)
 
-    def _upsert_user(
-        uid: str, email: str, name: str, phone: str | None, roles: list[str]
-    ) -> None:
+    def _upsert_user(uid: str, email: str, name: str, phone: str | None, roles: list[str]) -> None:
         db.users.find_one_and_update(
             {"email": email},
             {
@@ -1209,7 +1200,7 @@ def main() -> None:
         )
 
     # Admin
-    _upsert_user(admin_uid, ADMIN_EMAIL, ADMIN_NAME, "2488859243", ["admin"])
+    _upsert_user(admin_uid, ADMIN_EMAIL, ADMIN_NAME, "3095550116", ["admin"])
     _upsert_membership(admin_uid, ["admin"])
     db.platform_roles.find_one_and_update(
         {"user_id": admin_uid, "role": "platform_admin"},
@@ -1227,9 +1218,7 @@ def main() -> None:
     # Coaches
     _upsert_user(gowtham_uid, "gowtham@blno.academy", "Gowtham", None, ["coach"])
     _upsert_membership(gowtham_uid, ["coach"])
-    _upsert_user(
-        kishore_uid, "kishore@blno.academy", "Kishore Subbarao", "3095318717", ["coach"]
-    )
+    _upsert_user(kishore_uid, "kishore@blno.academy", "Oakley Proxy", "3095550114", ["coach"])
     _upsert_membership(kishore_uid, ["coach", "parent"])  # Kishore is also a parent
 
     # Parents
@@ -1425,12 +1414,8 @@ def main() -> None:
     # ── 7. Payments + Subscriptions (Stripe test data) ────────────────────────
     print("[blno-seed] 7/9  Payments + Stripe...", file=sys.stderr)
 
-    standard_student_records = [
-        rec for rec in student_records if rec["billing"] == "standard"
-    ]
-    paying_parent_emails = sorted(
-        {rec["parent_email"] for rec in standard_student_records}
-    )
+    standard_student_records = [rec for rec in student_records if rec["billing"] == "standard"]
+    paying_parent_emails = sorted({rec["parent_email"] for rec in standard_student_records})
     pay_counter = 1
     for email in paying_parent_emails:
         meta = parent_meta[email]
@@ -1661,9 +1646,7 @@ def main() -> None:
     for sdef in SESSIONS_DEF:
         c_uid = coach_uid_map[sdef["coach_email"]]
         enrolled = session_students[sdef["key"]]
-        for date in all_weekdays(
-            SEASON_START, TODAY - dt.timedelta(days=1), sdef["weekday"]
-        ):
+        for date in all_weekdays(SEASON_START, TODAY - dt.timedelta(days=1), sdef["weekday"]):
             oid = occ_id(sdef["key"], date)
             end_utc = chicago_to_utc(date, sdef["end_time"])
 
@@ -1703,9 +1686,7 @@ def main() -> None:
                             "occurrence_id": oid,
                             "session_id": rec["session_id"],
                             "student_id": rec["student_id"],
-                            "date": dt.datetime(
-                                date.year, date.month, date.day, tzinfo=dt.UTC
-                            ),
+                            "date": dt.datetime(date.year, date.month, date.day, tzinfo=dt.UTC),
                             "created_at": ts,
                         },
                         "$set": {
@@ -1765,9 +1746,7 @@ def main() -> None:
         level = db.skill_levels.find_one(
             {"academy_id": ACADEMY_ID, "program_id": program_id, "sequence": 1}
         )
-        all_skills = list(
-            db.skills.find({"academy_id": ACADEMY_ID, "program_id": program_id})
-        )
+        all_skills = list(db.skills.find({"academy_id": ACADEMY_ID, "program_id": program_id}))
         if level and all_skills:
             level_id = level["level_id"]
             level1_skills = [s for s in all_skills if s.get("level_id") == level_id]
@@ -1795,9 +1774,7 @@ def main() -> None:
                             "program_id": program_id,
                             "level_id": level_id,
                             "status": "active",
-                            "started_at": dt.datetime(
-                                2026, 4, 1, 0, 0, 0, tzinfo=dt.UTC
-                            ),
+                            "started_at": dt.datetime(2026, 4, 1, 0, 0, 0, tzinfo=dt.UTC),
                             "completed_at": None,
                             "created_at": ts,
                         },
@@ -1859,9 +1836,9 @@ def main() -> None:
                     "kishore@blno.academy": COACH_PASSWORD,
                 },
                 "sample_parent": {
-                    "email": "manojedward.btech@gmail.com",
+                    "email": "parent01@example.com",
                     "password": PARENT_PASSWORD,
-                    "student": "Nigazhini Manoj",
+                    "student": "Asha Example",
                 },
                 "note": (
                     "Local Firebase Auth Emulator only. "
@@ -1908,9 +1885,7 @@ def main() -> None:
     print("\n=== BLNO seed complete ===", file=sys.stderr)
     print(f"  Academy:        {ACADEMY_ID}  ({ACADEMY_DISPLAY_NAME})", file=sys.stderr)
     print(f"  Login URL:      http://{ACADEMY_DOMAIN}:3000/login", file=sys.stderr)
-    print(
-        f"  Admin:          {ADMIN_EMAIL}  /  (password in creds file)", file=sys.stderr
-    )
+    print(f"  Admin:          {ADMIN_EMAIL}  /  (password in creds file)", file=sys.stderr)
     print(
         "  Coach Gowtham:  gowtham@blno.academy  /  (password in creds file)",
         file=sys.stderr,
@@ -1920,12 +1895,10 @@ def main() -> None:
         file=sys.stderr,
     )
     print(
-        "  Parent (eg):    manojedward.btech@gmail.com  /  (password in creds file)",
+        "  Parent (eg):    parent01@example.com  /  (password in creds file)",
         file=sys.stderr,
     )
-    print(
-        f"  Students:       {len(student_records)} across 4 sessions", file=sys.stderr
-    )
+    print(f"  Students:       {len(student_records)} across 4 sessions", file=sys.stderr)
     print(
         f"  Stripe test:    cus_blno_test_0001 … cus_blno_test_{len(parent_meta):04d}",
         file=sys.stderr,
@@ -1934,12 +1907,8 @@ def main() -> None:
     print(file=sys.stderr)
     print("  export API_URL='http://127.0.0.1:8001'", file=sys.stderr)
     print("  export FRONTEND_URL='http://localhost:3000'", file=sys.stderr)
-    print(
-        f"  export TENANT_FRONTEND_URL='http://{ACADEMY_DOMAIN}:3000'", file=sys.stderr
-    )
-    print(
-        "  export INTERNAL_TENANT_HEADER_NAME='x-internal-tenant-id'", file=sys.stderr
-    )
+    print(f"  export TENANT_FRONTEND_URL='http://{ACADEMY_DOMAIN}:3000'", file=sys.stderr)
+    print("  export INTERNAL_TENANT_HEADER_NAME='x-internal-tenant-id'", file=sys.stderr)
     print(f"  export INTERNAL_TENANT_HEADER_VALUE='{ACADEMY_ID}'", file=sys.stderr)
     print(
         "  export PROXY_AUTH_VALUE='<V2_PROXY_SHARED_SECRET from .local/saas-staging.env>'",

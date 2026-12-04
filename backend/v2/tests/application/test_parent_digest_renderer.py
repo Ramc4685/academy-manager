@@ -18,7 +18,7 @@ from backend.v2.contexts.communications.application.whatsapp_groups_block import
 from backend.v2.shared.comms.email_theme import COBALT_SOFT, RED_BG, EmailBrand
 
 
-def _child(name: str = "Maithri", **overrides: object) -> ChildDigestView:
+def _child(name: str = "Leo", **overrides: object) -> ChildDigestView:
     base = {
         "child_name": name,
         "session_time": "6:00 - 6:45 PM",
@@ -50,8 +50,8 @@ def test_variant_a_has_focus_progress_cant_make_it_and_portal_footer() -> None:
 
     subject, body = render_parent_digest(view)
 
-    assert subject == "Practice today for Maithri — Badminton Skill Pathway"
-    assert "Good morning! Maithri has practice today" in body
+    assert subject == "Practice today for Leo — Badminton Skill Pathway"
+    assert "Good morning! Leo has practice today" in body
     assert "Thumb grip" in body
     assert "practicing" in body
     # Progress + counts (Variant A only).
@@ -141,13 +141,13 @@ def test_subject_lists_multiple_children() -> None:
         parent_name="Parent One",
         date_label="Thursday, July 16",
         program_name="",
-        children=(_child("Maithri"), _child("Riaan")),
+        children=(_child("Leo"), _child("Veda")),
         on_portal=True,
     )
 
     subject, body = render_parent_digest(view)
 
-    assert subject == "Practice today for Maithri & Riaan"
+    assert subject == "Practice today for Leo & Veda"
     assert "Your kids have practice today" in body
 
 
@@ -214,7 +214,7 @@ def test_variant_b_dues_wording_follows_overdue_flag() -> None:
 
 def test_whatsapp_block_rendered_between_cards_and_billing() -> None:
     link = WhatsAppGroupLink(
-        label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Maithri",)
+        label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Leo",)
     )
     dues = DuesView(amount="$60.00", due_date="September 10", pay_url="https://p/pay")
     _, body = render_parent_digest(_view(whatsapp_groups=(link,), dues=dues))

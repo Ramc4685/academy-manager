@@ -160,7 +160,7 @@ async def test_mongo_pending_pause_requests_include_admin_context() -> None:
                 "academy_id": "acad-1",
                 "student_id": "student-1",
                 "parent_id": "parent-1",
-                "full_name": "Aadhya Abhishek",
+                "full_name": "Sam Generic",
             }
         )
         await db.sessions.insert_one(
@@ -177,17 +177,17 @@ async def test_mongo_pending_pause_requests_include_admin_context() -> None:
             {
                 "academy_id": "acad-1",
                 "user_id": "parent-1",
-                "display_name": "Abhishek Ajithkumar",
+                "display_name": "Peyton Generic",
                 "email": "abhishek@example.com",
             }
         )
         await repo.add(request)
         [loaded] = await repo.list_pending()
 
-    assert loaded.parent_name == "Abhishek Ajithkumar"
+    assert loaded.parent_name == "Peyton Generic"
     assert loaded.parent_email == "abhishek@example.com"
     assert loaded.student_id == "student-1"
-    assert loaded.student_name == "Aadhya Abhishek"
+    assert loaded.student_name == "Sam Generic"
     assert loaded.session_id == "session-1"
     assert loaded.session_title == "Junior Foundations"
     assert loaded.session_location == "Court 2"
@@ -275,7 +275,7 @@ async def test_mongo_pending_pause_requests_falls_back_to_billing_enrollment() -
             {
                 "academy_id": "acad-1",
                 "student_id": "student-3",
-                "full_name": "Aadhya Abhishek",
+                "full_name": "Sam Generic",
             }
         )
         await db.session_types.insert_one(
@@ -288,7 +288,7 @@ async def test_mongo_pending_pause_requests_falls_back_to_billing_enrollment() -
         await repo.add(request)
         [loaded] = await repo.list_pending()
 
-    assert loaded.student_name == "Aadhya Abhishek"
+    assert loaded.student_name == "Sam Generic"
     assert loaded.session_title == "Junior Foundations"
     assert loaded.student_id == "student-3"
 
@@ -325,8 +325,8 @@ async def test_mongo_pending_pause_requests_resolves_legacy_billing_context() ->
                 "academy_id": "acad-1",
                 "student_id": "student-4",
                 "parent_user_id": "TqPnkjCF1N83ooMGZioq74yeqgHB",
-                "first_name": "Viha",
-                "last_name": "Ramchand",
+                "first_name": "Theo",
+                "last_name": "Dummy",
             }
         )
         await db.session_types.insert_one(
@@ -349,7 +349,7 @@ async def test_mongo_pending_pause_requests_resolves_legacy_billing_context() ->
     assert loaded.parent_name == "Ram Parent"
     assert loaded.parent_email == "parent@example.test"
     assert loaded.student_id == "student-4"
-    assert loaded.student_name == "Viha Ramchand"
+    assert loaded.student_name == "Theo Dummy"
     assert loaded.session_title == "BLNO Intermediate"
 
 

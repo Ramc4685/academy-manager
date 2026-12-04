@@ -8,7 +8,7 @@ Tracked example/seed files ship guessable passwords and the owner's real email, 
 ## Current behavior (verified)
 - `backend/.env.example:11-12` — `ADMIN_EMAIL=ramchand4685@gmail.com`, `ADMIN_PASSWORD=Admin@12345`.
 - `backend/scripts/import_blno.py:31-32` — hardcoded `COACH_PASSWORD = "Coach@12345"`, `PARENT_PASSWORD = "Parent@12345"` (no env override).
-- `backend/scripts/seed_firebase_users.py:21-29` — env-overridable but weak defaults (`Admin@12345` etc.) AND real emails: `ramchand4685@gmail.com`, `gowtham@blno.academy`, `kishore@blno.academy`, `manojedward.btech@gmail.com`.
+- `backend/scripts/seed_firebase_users.py:21-29` — env-overridable but weak defaults (`Admin@12345` etc.) AND real emails: `ramchand4685@gmail.com`, `gowtham@blno.academy`, `kishore@blno.academy`, `parent01@example.com`.
 - `backend/scripts/seed_local.py:67-69` — same weak defaults; prints seeded emails/uids (lines ~1445-1625) but does not print passwords (verified) — no change needed for printing beyond a spot-check.
 - `backend/.env.bak` exists on disk (1,145 bytes) but is **untracked** (gitignore `.env.*` covers it) — local-only deletion.
 

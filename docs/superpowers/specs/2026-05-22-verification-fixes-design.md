@@ -110,7 +110,7 @@ The endpoint returns `{ active_students, attendance_rate_30d, dues_collected_mtd
 
 **Fix:** `AdminPaymentView` in `backend/v2/interfaces/admin/views.py` already has a `parent_name: str | None` field. The fix is in `MongoPaymentRepository.list_for_academy` — the query must join (or `$lookup`) `users` collection to populate `parent_name` from `parent_id`. No view model change is required. The frontend payment row should display `parent_name` instead of `parent_id`; if `parent_name` is already passed through, the fix is frontend-only (replace the UID sub-label with the name field).
 
-**Acceptance:** Payments table shows parent name (e.g. "Manoj Edward") instead of Firebase UID.
+**Acceptance:** Payments table shows parent name (e.g. "Alex Example") instead of Firebase UID.
 
 ---
 

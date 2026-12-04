@@ -92,9 +92,7 @@ def _alloc(payment_id="pay-1", stripe=True, method="card", amount=6000) -> Alloc
 
 def _facts(**kw) -> FamilyFacts:
     base = dict(
-        parent=ParentFacts(
-            parent_id="p-1", name="Sahaya Vinodh", email="s@example.com", phone=None
-        ),
+        parent=ParentFacts(parent_id="p-1", name="Gray Mock", email="s@example.com", phone=None),
         students=(
             StudentFacts(
                 student_id="s-1", name="Arjun", status="active", enrollments=(_enrollment(),)

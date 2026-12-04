@@ -69,7 +69,7 @@ class _Schedule:
 
 
 async def _children(parent_id: str) -> list[dict[str, Any]]:
-    return [{"student_id": "stu-1", "full_name": "Maithri Rao"}]
+    return [{"student_id": "stu-1", "full_name": "Leo Rao"}]
 
 
 async def _parent(db, *, status: str = "active", user_status: str = "active") -> None:
@@ -131,8 +131,8 @@ async def test_link_serves_classes_and_struck_through_no_class_days(db) -> None:
         assert await feed.feed_url(parent_id="P1") == url  # stable until reset
         body = await feed.render(_token(url))
     assert body is not None
-    assert "SUMMARY:Maithri — Beginner" in body
-    assert "SUMMARY:No class — Maithri — Beginner" in body
+    assert "SUMMARY:Leo — Beginner" in body
+    assert "SUMMARY:No class — Leo — Beginner" in body
     assert "DESCRIPTION:Gym not available" in body
     assert "STATUS:CANCELLED" in body
     assert "X-WR-CALNAME:BLNO classes" in body

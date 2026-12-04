@@ -56,7 +56,7 @@ async def _seed_family(db, acad: str, *, parent_id: str = "p-1") -> None:
         {
             "user_id": parent_id,
             "academy_id": acad,
-            "display_name": "Sahaya Vinodh",
+            "display_name": "Gray Mock",
             "email": "s@example.com",
             "phone": "555-0100",
             "roles": ["parent"],
@@ -307,7 +307,7 @@ async def test_full_family_view(db, acad) -> None:
     AdminFamilyBillingView.model_validate(view)
     assert view["parent"] == {
         "parent_id": "p-1",
-        "name": "Sahaya Vinodh",
+        "name": "Gray Mock",
         "email": "s@example.com",
         "phone": "555-0100",
     }

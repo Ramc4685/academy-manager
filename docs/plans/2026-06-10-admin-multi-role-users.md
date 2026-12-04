@@ -632,7 +632,7 @@ Create `scripts/prod/sync_user_roles_memberships.py` that:
 ```bash
 python scripts/prod/sync_user_roles_memberships.py \
   --academy-id blno \
-  --email kishoreraosubbarao@gmail.com \
+  --email parent15@example.com \
   --roles parent,coach \
   --apply
 ```

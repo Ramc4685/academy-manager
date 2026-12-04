@@ -158,7 +158,7 @@ def _view(*, on_portal: bool = True, reply_to: str | None = None) -> ParentDiges
         program_name="Badminton",
         children=(
             ChildDigestView(
-                child_name="Maithri",
+                child_name="Leo",
                 session_time="6:00 - 6:45 PM",
                 session_label="Beginner @ YWCA",
                 focus_skill="Thumb grip",

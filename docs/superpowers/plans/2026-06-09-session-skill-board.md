@@ -192,7 +192,7 @@ async def test_groups_students_by_level_with_statuses() -> None:
             _skill_progress("stu-2", "skill-a", LEVEL_1, "TEST_READY"),
         ],
     )
-    board = await use_case.execute(_request(("stu-1", "Netra"), ("stu-2", "Jaya")))
+    board = await use_case.execute(_request(("stu-1", "Grace"), ("stu-2", "Jaya")))
 
     assert board.program_id == PROGRAM_ID
     assert len(board.groups) == 1
@@ -217,7 +217,7 @@ async def test_mixed_levels_produce_multiple_groups_sorted_by_sequence() -> None
         [_level_progress("stu-1", LEVEL_2), _level_progress("stu-2", LEVEL_1)],
         [],
     )
-    board = await use_case.execute(_request(("stu-1", "Netra"), ("stu-2", "Jaya")))
+    board = await use_case.execute(_request(("stu-1", "Grace"), ("stu-2", "Jaya")))
 
     assert [g.level_id for g in board.groups] == [LEVEL_1, LEVEL_2]
     assert [g.sequence for g in board.groups] == [1, 2]
@@ -226,11 +226,11 @@ async def test_mixed_levels_produce_multiple_groups_sorted_by_sequence() -> None
 @pytest.mark.asyncio
 async def test_unplaced_students_listed_separately() -> None:
     use_case = _use_case([_level_progress("stu-1", LEVEL_1)], [])
-    board = await use_case.execute(_request(("stu-1", "Netra"), ("stu-3", "Aryan")))
+    board = await use_case.execute(_request(("stu-1", "Grace"), ("stu-3", "Victor")))
 
     assert len(board.groups) == 1
     assert [u.student_id for u in board.unplaced] == ["stu-3"]
-    assert board.unplaced[0].student_name == "Aryan"
+    assert board.unplaced[0].student_name == "Victor"
 
 
 @pytest.mark.asyncio
@@ -241,7 +241,7 @@ async def test_level_up_status_included_per_student() -> None:
         [],
         recs={"stu-1": rec},
     )
-    board = await use_case.execute(_request(("stu-1", "Netra")))
+    board = await use_case.execute(_request(("stu-1", "Grace")))
     assert board.groups[0].students[0].level_up_status == "RECOMMENDED"
 
 
@@ -688,7 +688,7 @@ Create `backend/v2/tests/interface/test_admin_skill_board.py` following the stan
 ```python
 async def list_admin_enrollments_for_session(session_id: str) -> list[dict[str, object]]:
     return [
-        {"student_id": "stu-1", "full_name": "Netra M"},
+        {"student_id": "stu-1", "full_name": "Grace M"},
         {"student_id": "stu-2", "full_name": "Jaya J"},
     ]
 ```

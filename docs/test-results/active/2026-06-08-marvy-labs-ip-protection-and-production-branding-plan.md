@@ -41,7 +41,7 @@ Plan ownership/copyright/IP claim updates, remove customer-facing V2 language, a
 ## Verification
 
 - 2026-06-08T14:46:56: Planning-only verification: read repo kickoff docs, reviewed public brand/legal hotspots, checked official Copyright Office/USPTO source guidance, and self-reviewed plan for placeholder language.
-- 2026-06-08T15:07:36: Text sweeps passed: no public matches for v2 frontend, v2.0, Next v2, Academy Manager v2, RamC Venkatasamy, or Copyright (c).*CourtMastr; internal /api/v2 compatibility references remain.
+- 2026-06-08T15:07:36: Text sweeps passed: no public matches for v2 frontend, v2.0, Next v2, Academy Manager v2, Reese Dummy, or Copyright (c).*CourtMastr; internal /api/v2 compatibility references remain.
 - 2026-06-08T15:07:36: Frontend passed: node --no-warnings --test lib/brand.node-test.mjs; pnpm typecheck; pnpm lint; pnpm build.
 - 2026-06-08T15:07:36: Backend passed: .venv/bin/pytest v2/tests/unit/test_healthz.py -q; .venv/bin/ruff check v2; .venv/bin/ruff format --check v2.
 - 2026-06-08T15:07:36: Browser smoke passed on http://localhost:3002 for /, /terms, /privacy, /security, /login, /register, including no console/page errors and no 390px landing horizontal overflow.

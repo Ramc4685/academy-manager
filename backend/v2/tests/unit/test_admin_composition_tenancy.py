@@ -769,7 +769,7 @@ async def test_admin_payments_recent_enriches_legacy_payment_student_name(mongo_
         {
             "academy_id": "request-acad",
             "student_id": "student-request",
-            "full_name": "Aadhya Abhishek",
+            "full_name": "Sam Generic",
             "parent_id": "parent-request",
             "status": "active",
             "created_at": now,
@@ -796,7 +796,7 @@ async def test_admin_payments_recent_enriches_legacy_payment_student_name(mongo_
         rows = await admin.list_payments_recent()
 
     assert rows[0]["payment_id"] == "legacy-pay-request"
-    assert rows[0]["student_name"] == "Aadhya Abhishek"
+    assert rows[0]["student_name"] == "Sam Generic"
 
 
 @pytest.mark.asyncio
@@ -808,7 +808,7 @@ async def test_admin_payments_recent_returns_invoice_rows_without_legacy_payment
         {
             "academy_id": "request-acad",
             "student_id": "student-request",
-            "full_name": "Aadhya Abhishek",
+            "full_name": "Sam Generic",
             "parent_id": "parent-request",
             "status": "active",
             "created_at": now,
@@ -868,11 +868,11 @@ async def test_admin_payments_recent_returns_invoice_rows_without_legacy_payment
     assert rows[0]["balance_due_cents"] == 11000
     assert rows[0]["paid_amount_cents"] == 0
     assert rows[0]["invoice_number"] == "REQ-OPEN-001"
-    assert rows[0]["student_name"] == "Aadhya Abhishek"
+    assert rows[0]["student_name"] == "Sam Generic"
     assert rows[1]["status"] == "paid"
     assert rows[1]["paid_amount_cents"] == 12000
     assert rows[1]["stripe_invoice_id"] == "in_paid"
-    assert rows[1]["student_name"] == "Aadhya Abhishek"
+    assert rows[1]["student_name"] == "Sam Generic"
 
 
 @pytest.mark.asyncio

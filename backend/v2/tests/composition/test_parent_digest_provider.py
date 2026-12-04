@@ -100,7 +100,7 @@ def _build_provider(
 
 def _full_family_provider(**overrides) -> _ParentDigestProvider:
     kwargs = dict(
-        children=[SimpleNamespace(student_id="s1", full_name="Maithri")],
+        children=[SimpleNamespace(student_id="s1", full_name="Leo")],
         enrollments=[SimpleNamespace(session_id="sess-1")],
         occurrences=[
             SimpleNamespace(
@@ -152,7 +152,7 @@ async def test_build_view_assembles_variant_a_family() -> None:
     assert len(view.children) == 1
 
     child = view.children[0]
-    assert child.child_name == "Maithri"
+    assert child.child_name == "Leo"
     assert child.session_time == "6:00 - 6:45 PM"  # 23:00-23:45 UTC in America/Chicago
     assert child.session_label == "Beginner @ YWCA"
     assert child.focus_skill == "Thumb grip"
@@ -326,12 +326,12 @@ async def test_groups_cover_every_active_enrollment_not_just_today() -> None:
     assert view is not None
     assert view.whatsapp_groups == (
         WhatsAppGroupLink(
-            label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Maithri",)
+            label="Beginner @ YWCA", url="https://chat.whatsapp.com/AAA", child_names=("Leo",)
         ),
         WhatsAppGroupLink(
             label="Saturday Open @ Gym",
             url="https://chat.whatsapp.com/BBB",
-            child_names=("Maithri",),
+            child_names=("Leo",),
         ),
     )
 
@@ -389,7 +389,7 @@ async def test_build_view_batches_occurrence_queries_across_enrollments() -> Non
     """#531: a family's per-child "session today" lookups must come from one
     batched academy-wide occurrences query, not one Mongo round trip per
     enrollment."""
-    student1 = SimpleNamespace(student_id="s1", full_name="Maithri")
+    student1 = SimpleNamespace(student_id="s1", full_name="Leo")
     student2 = SimpleNamespace(student_id="s2", full_name="Rohan")
 
     def _enrollments_for(student_id: str) -> list[SimpleNamespace]:
@@ -472,7 +472,7 @@ async def test_build_view_batches_occurrence_queries_across_enrollments() -> Non
         view = await provider.build_view("p1", ON_DATE)
 
     assert view is not None
-    assert {child.child_name for child in view.children} == {"Maithri", "Rohan"}
+    assert {child.child_name for child in view.children} == {"Leo", "Rohan"}
     assert occurrences_repo.list_between.call_count == 1
     assert occurrences_repo.list_for_session_between.call_count == 0
 

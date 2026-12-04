@@ -14,7 +14,7 @@ export const REAL_AUTH_USERS = {
       "CHANGE_ME",
   },
   parent: {
-    email: process.env.LOCAL_AUTH_PARENT_EMAIL ?? "manojedward.btech@gmail.com",
+    email: process.env.LOCAL_AUTH_PARENT_EMAIL ?? "parent01@example.com",
     password:
       process.env.LOCAL_AUTH_PARENT_PASSWORD ??
       process.env.SEED_PARENT_PASSWORD ??
