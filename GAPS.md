@@ -14,7 +14,7 @@ Production context that changed the weights: since PR #1212 (2026-11-18) product
 | 2 | Raw tenant Mongo reads in compositions | Guarded by structural test; repository move still open |
 | 3 | Rate-limit keying | Fixed (keying); single-process state open (see 13) |
 | 4 | Platform-charge fallback | Fixed in production (house-academy routing) |
-| 5 | Weak credentials and real PII in seed scripts | Credentials fixed; **real PII still in `seed_local.py`** |
+| 5 | Weak credentials and real PII in seed scripts | Fixed in the tree (2026-12-04); **git history still holds the old roster** |
 | 6 | Billing dual model (legacy `Payment`) | Open |
 | 7 | Client-only frontend guards | Partly fixed (edge middleware); `(shared)` role check open |
 | 8 | E2E never exercises real auth | Fixed |
@@ -29,7 +29,7 @@ Production context that changed the weights: since PR #1212 (2026-11-18) product
 | 17 | Competing styling systems | Partly fixed |
 | 18 | Generated OpenAPI types unused | Fixed |
 | 19 | Stubbed membership API | Fixed |
-| 20 | Requirements bloat | Partly fixed |
+| 20 | Requirements bloat | Fixed |
 | 21 | Dormant work | Updated list below |
 | 22 | Docs sprawl | Open, and grown (~970 files) |
 
@@ -53,15 +53,19 @@ Production context that changed the weights: since PR #1212 (2026-11-18) product
 - **Fixed:** `InMemoryRateLimitMiddleware` (`backend/v2/shared/http/rate_limit.py`) keys on `CF-Connecting-IP` when the request carries the proxy shared secret, else `Fly-Client-IP`, else the socket peer. A client cannot forge its key.
 - **Still open:** state is process-local. Tracked under item 13.
 
+### 3a. Shared-account actions from one academy — EMAIL FIXED, DISABLE OPEN
+- **Fixed (2026-12-04):** an admin can no longer change the sign-in email of an account that holds a membership in another academy or an active platform role (`SharedAccountEmailLocked`, 409). Before, repointing the email delivered the set-password link, and with it the person's other memberships, to the admin's mailbox.
+- **Still open:** "Disable" writes `status` / `global_status = "disabled"` on the shared `users` row (`mongo_user_repo.py` `update_admin_user`), and `LoadAuthClaims` rejects on it for every academy. An admin of one academy can therefore lock a shared person out of another. The Firebase half of this is already skipped for shared accounts.
+- **Fix (single task):** for an account that is live elsewhere, suspend only this academy's membership, and make the admin directory show status from the membership rather than the `users` row.
+
 ### 4. Platform-charge fallback — FIXED IN PRODUCTION
 - **What changed:** charge routing is one rule, `decide_charge_route` (`contexts/billing/domain/charge_route.py`). `HOUSE_ACADEMY_ID` (BLNO, `backend/fly.toml`) is the only academy that charges on the platform Stripe account. Every other academy takes direct charges on its own connected account, and is refused (`no_account` / `account_not_ready` / `account_platform_liable`) when that account is not ready. `allow_platform_charge_fallback` is derived on read from `HOUSE_ACADEMY_ID` and is read-only to admins (`infrastructure/house_academy.py`, `use_cases/billing_settings_admin.py`).
 - **Residue:** the stored per-academy flag is still honoured when `HOUSE_ACADEMY_ID` is unset (local, staging, tests). Keep `HOUSE_ACADEMY_ID` set in every environment that moves real money.
 
-### 5. Credentials and real PII in seed/dev scripts — CREDENTIALS FIXED, PII OPEN
+### 5. Credentials and real PII in seed/dev scripts — FIXED IN TREE, HISTORY OPEN
 - **Fixed:** `import_blno.py` reads passwords from `BLNO_COACH_PASSWORD` / `BLNO_PARENT_PASSWORD`; `backend/.env.example` uses `admin@example.com` / `CHANGE_ME`; `backend/.env.bak` is gone; `seed_firebase_users.py` has no personal addresses.
-- **Still open:** `backend/scripts/seed_local.py` `ROSTER` (from ~line 405) holds about 47 real-looking parent names, personal email addresses and phone numbers.
-- **Why it matters:** real families' contact data sits in git history and on every developer machine, and a seed run aimed at a real Firebase project would create accounts for them.
-- **Fix (single task):** replace the roster with synthetic names, `*.example.com` emails and 555 numbers. Decide separately whether history needs a scrub.
+- **Fixed (2026-12-04):** the rosters in `backend/scripts/seed_local.py` and `scripts/dev/seed_blno_staging.py` are synthetic (fictional names, `parentNN@example.com`, 555 numbers), and the tests, e2e fixtures and docs that quoted the real rows use the same synthetic values.
+- **Still open:** the repository is public and the real roster (children's names, parent emails, phones, emergency contacts) is still in git history before that change. Making the repository private, or rewriting history, is an owner decision.
 
 ---
 
@@ -128,19 +132,19 @@ Production context that changed the weights: since PR #1212 (2026-11-18) product
 ### 19. Tenant switcher membership API — FIXED
 - `GET /api/v2/me/memberships` exists (`interfaces/me_routes.py`) and `frontend/lib/api/v2/memberships.ts` calls it.
 
-### 20. Requirements bloat — PARTLY FIXED
+### 20. Requirements bloat — FIXED
 - **Fixed:** `requirements-dev.txt` exists; `openai`, `google-genai`, `tiktoken`, `huggingface_hub`, `boto3` and `mongomock-motor` are out of runtime requirements. AI uses plain `httpx`, no SDK.
-- **Still open:** `numpy`, `pandas` and `passlib` remain pinned in `backend/requirements.txt`, but nothing in `backend/v2/` or `backend/scripts/` imports them. Remove them and confirm the Docker image builds and boots.
+- **Fixed (2026-12-04):** `numpy`, `pandas` and `passlib` are out of `backend/requirements.txt`; nothing imported them.
 
 ### 21. Half-finished / dormant work to be aware of
 - **WhatsApp channel:** design docs on `docs/whatsapp-channel-design`, and a parked, unfinished OpenWA send port on `feat/whatsapp-group-announcements`. Not on main.
 - **Gated personas:** `ENABLE_OWNER_ROLE` and `ENABLE_STUDENT_LOGIN` are false in prod (issue #779). `ENABLE_PLATFORM_ROUTES` is now **true**.
 - **Offline writes:** coach attendance queues offline (`frontend/lib/offline/attendance-queue.ts`); the general queue in `queue.ts`/`sync.ts` still covers only the attendance endpoint.
 - **Two Stripe Connect onboarding paths** (OAuth URL builder and Accounts-v2 hosted) both remain in `stripe_gateway.py` — pick one before more academies onboard.
-- **`_NullPlatformRoleRepository`** in `backend/v2/main.py` (~:3458) appears dead — delete candidate.
-- **Duplicate `app.state.bootstrap_academy` assignment** in `_lifespan` (`main.py` ~:792 and ~:2580).
+- **Unreachable Stripe Connect OAuth callback:** `GET /admin/academy/gateway/stripe/callback` (`interfaces/admin/academy_routes.py`) is unauthenticated by design (the signed `state` is the proof), but no route starts that flow any more, so no valid state is ever minted. Delete it with the OAuth use cases when the onboarding path below is chosen.
 - **Registered no-op event handler** `on_student_placed_in_level` (`composition/event_handlers.py:150`).
 - **Quarantined Stripe events need manual replay** — check `stripe_webhook_events` for stuck `quarantined` rows; billing health lists stuck events.
+- **Removed 2026-12-04:** `_NullPlatformRoleRepository`, the duplicate `app.state.bootstrap_academy` assignment, and the never-set `skip_signature_verify` switch on the Stripe gateway.
 - **Fixed since July:** the `_session_amount_cents` 2500-cent magic default is gone; the first autopay charge on fresh invoices is the attempt-0 dunning rung on an academy charge day (#1181); the old `.worktrees/` checkouts are not in the repo.
 
 ### 22. Docs sprawl — OPEN, GROWN
