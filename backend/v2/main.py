@@ -264,6 +264,7 @@ from backend.v2.shared.http import (
     StripeSessionRateLimitMiddleware,
     register_exception_handlers,
 )
+from backend.v2.shared.http.body_limit import RequestBodyLimitMiddleware
 from backend.v2.shared.idempotency.mongo_store import MongoIdempotencyStore
 from backend.v2.shared.observability import (
     RequestContextMiddleware,
@@ -2618,11 +2619,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # scheduler or dispatcher exits the process instead (G:jobs_data_infra:6).
     worker_watchdog = asyncio.create_task(watch_for_dead_workers(scheduler, dispatcher))
 
-    app.state.bootstrap_academy = BootstrapAcademy(
-        store=MongoTenantBootstrapStore(db),
-        invoice_prefix_assigner=compose_invoice_prefix_assigner(db),
-    )
-
     try:
         yield
     finally:
@@ -3187,10 +3183,16 @@ async def _scheduler_academy_ids(
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    # The interactive docs and the schema list every route, platform and
+    # admin ones included; production serves none of them.
+    expose_docs = settings.env != "prod"
     app = FastAPI(
         title="CourtMastr API",
         version="2.0.0",
         lifespan=_lifespan,
+        docs_url="/docs" if expose_docs else None,
+        redoc_url="/redoc" if expose_docs else None,
+        openapi_url="/openapi.json" if expose_docs else None,
     )
     configure_error_tracking(settings)
     configure_house_academy(settings.house_academy_id)
@@ -3212,6 +3214,9 @@ def create_app() -> FastAPI:
     # One JSON line per request (method/route/status/latency). Sits just
     # inside RequestContextMiddleware so the request id is already in context.
     app.add_middleware(RequestLogMiddleware)
+    # Bodies are capped before FastAPI buffers them for any route, so an
+    # anonymous caller cannot make this single machine hold huge payloads.
+    app.add_middleware(RequestBodyLimitMiddleware)
     # Added last ⇒ runs first (outermost): the request id exists before
     # tenancy/rate-limit run and is stamped on their 401/429 responses too.
     app.add_middleware(RequestContextMiddleware)
@@ -3494,13 +3499,6 @@ class _LegacyUserMembershipAdapter:
             user_id=user_id, academy_id=self._default_academy_id
         )
         return [membership] if membership is not None else []
-
-
-class _NullPlatformRoleRepository:
-    """Placeholder until the Mongo platform_roles repository lands."""
-
-    async def list_active_for_user(self, user_id: str) -> list[PlatformRole]:
-        return []
 
 
 class _MongoPlatformRoleAdapter:

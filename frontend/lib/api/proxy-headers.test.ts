@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { buildProxyHeaders, buildProxyResponseHeaders } from "./proxy-headers";
+import {
+  buildProxyHeaders,
+  buildProxyResponseHeaders,
+  hasUnsafePathSegment,
+} from "./proxy-headers";
 
 describe("buildProxyHeaders proxy auth", () => {
   afterEach(() => {
@@ -32,6 +36,41 @@ describe("buildProxyHeaders proxy auth", () => {
     const headers = buildProxyHeaders(inbound, "https:");
 
     expect(headers.get("cf-connecting-ip")).toBe("203.0.113.10");
+  });
+});
+
+describe("buildProxyHeaders identity", () => {
+  it("never promotes the identity cookie to a bearer token", () => {
+    const inbound = new Headers({ cookie: "__cm_identity=stolen-token; theme=dark" });
+
+    const headers = buildProxyHeaders(inbound, "https:");
+
+    expect(headers.get("authorization")).toBeNull();
+    expect(headers.get("x-courtmastr-auth")).toBeNull();
+    expect(headers.get("cookie")).toBe("theme=dark");
+  });
+
+  it("bridges the identity header the page script sent", () => {
+    const inbound = new Headers({ "x-courtmastr-identity": "tok" });
+
+    const headers = buildProxyHeaders(inbound, "https:");
+
+    expect(headers.get("authorization")).toBe("Bearer tok");
+    expect(headers.get("x-courtmastr-identity")).toBeNull();
+  });
+
+  it("drops client-sent internal tenant headers", () => {
+    vi.stubEnv("BFF_PROXY_SHARED_SECRET", "server-secret");
+    const inbound = new Headers({
+      "x-internal-tenant-id": "acad_other",
+      "X-Internal-Academy-Id": "acad_other",
+    });
+
+    const headers = buildProxyHeaders(inbound, "https:");
+
+    expect(headers.get("x-internal-tenant-id")).toBeNull();
+    expect(headers.get("x-internal-academy-id")).toBeNull();
+    vi.unstubAllEnvs();
   });
 });
 
@@ -76,5 +115,27 @@ describe("request id propagation", () => {
     expect(response.get("content-encoding")).toBeNull();
     expect(response.get("content-length")).toBeNull();
     expect(response.get("content-type")).toBe("application/json");
+  });
+});
+
+describe("hasUnsafePathSegment", () => {
+  it("accepts ordinary API paths", () => {
+    expect(hasUnsafePathSegment(["admin", "invoices", "01JABCDEF", "charge"])).toBe(false);
+    expect(hasUnsafePathSegment(["calendar-feed", "tok_en-123.ics"])).toBe(false);
+  });
+
+  it("rejects segments that would escape /api/v2/ or inject a query", () => {
+    for (const path of [
+      ["..", "..", "openapi.json"],
+      ["admin", "."],
+      ["../../openapi.json"],
+      ["admin", "users?role=owner"],
+      ["admin", "a#b"],
+      ["admin", "..%2F..%2Fdocs"],
+      ["admin", "a\\b"],
+      ["admin", ""],
+    ]) {
+      expect(hasUnsafePathSegment(path)).toBe(true);
+    }
   });
 });

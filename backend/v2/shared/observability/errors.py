@@ -51,6 +51,14 @@ PII_DENYLIST: tuple[str, ...] = (
     "emergency_contact_phone",
     "phone",
     "email",
+    "date_of_birth",
+    "medical_notes",
+    # Credentials the SDK's own denylist does not know: the Firebase token the
+    # frontend proxy stamps on every request, and the proxy's shared secret
+    # (which vouches for the forwarded host and client IP).
+    "x-courtmastr-auth",
+    "x-courtmastr-identity",
+    "x-cm-proxy-auth",
 )
 # Prefix matches: ``guardian_name``, ``guardian_email``, ``guardian_phone``...
 PII_KEY_PREFIXES: tuple[str, ...] = ("guardian_",)
@@ -165,6 +173,9 @@ def configure_error_tracking(settings: Settings) -> None:
         traces_sample_rate=settings.sentry_traces_sample_rate,
         # Events carry ids/tags, never request payloads or user PII.
         send_default_pii=False,
+        # The Starlette integration attaches JSON request bodies regardless of
+        # send_default_pii; bodies here carry children's and guardians' data.
+        max_request_body_size="never",
         # Frame locals stay on (they are what confirmed #706's root cause);
         # the scrubber below strips student/guardian PII out of them.
         include_local_variables=True,

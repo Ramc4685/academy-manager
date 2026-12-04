@@ -450,8 +450,9 @@ async def send_login_invite(
         result = await use_case.execute(user_id, academy_id=claims.academy_id)
     except LoginInviteSendFailed as exc:
         logger.exception("login invite failed for %s", user_id)
+        # The cause (a Firebase or mail-provider error) is in the log above.
         raise HTTPException(
-            status_code=502, detail=f"Could not send the invite email: {exc}"
+            status_code=502, detail="Could not send the invite email. Please try again."
         ) from exc
     await _record_governance(
         claims,
@@ -579,8 +580,9 @@ async def send_student_login_invite(
         result = await invite.execute(user_id, academy_id=claims.academy_id)
     except LoginInviteSendFailed as exc:
         logger.exception("student login invite failed for %s", student_id)
+        # The cause (a Firebase or mail-provider error) is in the log above.
         raise HTTPException(
-            status_code=502, detail=f"Could not send the invite email: {exc}"
+            status_code=502, detail="Could not send the invite email. Please try again."
         ) from exc
     return LoginInviteResponse(sent_at=result.sent_at)
 

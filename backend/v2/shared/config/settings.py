@@ -496,6 +496,10 @@ class Settings(BaseSettings):
             missing.append("stripe_webhook_secret")
         if "*" in self.cors_allowed_origins():
             missing.append("cors_origins_without_wildcard")
+        if os.environ.get("FIREBASE_AUTH_EMULATOR_HOST", "").strip():
+            # The Firebase Admin SDK skips token signature checks when this is
+            # set, so anyone could mint a token for any user.
+            missing.append("firebase_auth_emulator_host_unset")
         if self.email_delivery_enabled and not self.resolved_sender_email():
             # With delivery on and no address, mail would go out From an
             # address that is not ours (or not at all). Refuse to boot instead.

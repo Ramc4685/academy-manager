@@ -725,10 +725,10 @@ def test_middleware_blocks_inactive_tenant_before_auth_loader() -> None:
 
     assert r.status_code == 423
     assert r.json()["error"]["code"] == "Platform.TenantNotServable"
-    assert r.json()["error"]["details"] == {
-        "academy_id": "academy-court",
-        "reason": "tenant_status_suspended",
-    }
+    # The caller is unauthenticated here: neither the internal academy id nor
+    # the suspension reason is disclosed.
+    assert "details" not in r.json()["error"]
+    assert "academy-court" not in r.text
     assert loader.calls == []
 
 
@@ -766,10 +766,7 @@ def test_middleware_blocks_suspended_tenant_resolved_via_internal_header() -> No
 
     assert r.status_code == 423
     assert r.json()["error"]["code"] == "Platform.TenantNotServable"
-    assert r.json()["error"]["details"] == {
-        "academy_id": "academy-internal-job",
-        "reason": "tenant_status_suspended",
-    }
+    assert "details" not in r.json()["error"]
     assert loader.calls == []
 
 

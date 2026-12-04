@@ -176,7 +176,7 @@ export async function apiFetch<T>(
     headers.set("Authorization", `Bearer ${token}`);
     if (usesSameOriginBff) {
       headers.set(BFF_IDENTITY_HEADER, token);
-      setBffIdentityCookie(token);
+      setBffIdentityCookie();
     }
   }
   headers.set("Accept", "application/json");
@@ -259,7 +259,7 @@ export async function apiFetchBlob(
     headers.set("Authorization", `Bearer ${token}`);
     if (usesSameOriginBff) {
       headers.set(BFF_IDENTITY_HEADER, token);
-      setBffIdentityCookie(token);
+      setBffIdentityCookie();
     }
   }
   if (!headers.has("X-Academy-Id")) {

@@ -3,6 +3,7 @@ import {
   REQUEST_ID_HEADER,
   buildProxyHeaders,
   buildProxyResponseHeaders,
+  hasUnsafePathSegment,
 } from "@/lib/api/proxy-headers";
 import { resolveBffApiOrigin } from "@/lib/api/proxy-origin";
 
@@ -16,6 +17,11 @@ type RouteContext = {
 
 async function proxy(request: NextRequest, context: RouteContext): Promise<Response> {
   const { path } = await context.params;
+  // A segment that is a dot segment, or that decodes to a separator or query
+  // marker, would let `new URL` resolve outside /api/v2/ or inject a query.
+  if (hasUnsafePathSegment(path)) {
+    return new Response(null, { status: 400 });
+  }
   const target = new URL(`/api/v2/${path.join("/")}`, BFF_API_ORIGIN);
   target.search = request.nextUrl.search;
 

@@ -518,3 +518,24 @@ def test_prod_single_academy_saas_mode_boots_without_host_trust_settings(monkeyp
 
     assert settings.tenancy_mode == "single_academy"
     assert settings.saas_mode is True
+
+
+def test_production_refuses_to_boot_with_the_firebase_auth_emulator_host(monkeypatch) -> None:
+    """With FIREBASE_AUTH_EMULATOR_HOST set the Admin SDK accepts unsigned
+    tokens, so anyone could sign in as anyone."""
+    monkeypatch.delenv("V2_ENV", raising=False)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("MONGO_URL", "mongodb+srv://legacy")
+    monkeypatch.setenv("DB_NAME", "legacy_db")
+    monkeypatch.setenv("FIREBASE_PROJECT_ID", "academy-courtmastr")
+    monkeypatch.setenv("V2_STRIPE_USE_FAKE_GATEWAY", "false")
+    monkeypatch.setenv("STRIPE_API_KEY", "sk_test_existing")
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_existing")
+    monkeypatch.setenv("STRIPE_CONNECT_WEBHOOK_SECRET", "whsec_connect_existing")
+    monkeypatch.setenv("APP_TENANCY_MODE", "single_academy")
+    monkeypatch.setenv("PRIMARY_ACADEMY_ID", "acad_blno_badminton")
+    monkeypatch.setenv("ENABLE_PLATFORM_ROUTES", "false")
+    monkeypatch.setenv("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099")
+
+    with pytest.raises(ValueError, match="firebase_auth_emulator_host_unset"):
+        Settings(_env_file=None)

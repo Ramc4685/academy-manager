@@ -2,6 +2,7 @@ const BFF_IDENTITY_HEADER = "x-courtmastr-identity";
 const BACKEND_AUTH_HEADER = "x-courtmastr-auth";
 const BFF_IDENTITY_COOKIE = "__cm_identity";
 const PROXY_AUTH_HEADER = "x-cm-proxy-auth";
+const INTERNAL_HEADER_PREFIX = "x-internal-";
 export const REQUEST_ID_HEADER = "x-request-id";
 
 // Mirrors the backend's request-id validator (shared/observability/
@@ -30,16 +31,24 @@ export function buildProxyHeaders(requestHeaders: Headers, protocol: string): He
   // Always overwrite proto from server context — never trust inbound value.
   headers.set("x-forwarded-proto", protocol.replace(":", ""));
 
-  const bridgedAuth =
-    headers.get(BFF_IDENTITY_HEADER) ??
-    headers.get(BACKEND_AUTH_HEADER) ??
-    readCookie(headers.get("cookie"), BFF_IDENTITY_COOKIE);
+  // Identity comes only from a header the page's own script set. The
+  // `__cm_identity` cookie is a presence marker for middleware.ts and is never
+  // promoted to a credential: every *.courtmastr.com tenant host is same-site,
+  // so a cookie-derived bearer would let one tenant's page act on another's.
+  const bridgedAuth = headers.get(BFF_IDENTITY_HEADER) ?? headers.get(BACKEND_AUTH_HEADER);
   if (bridgedAuth) {
     const bearer = normalizeBearer(bridgedAuth);
     if (!headers.has("authorization")) {
       headers.set("authorization", bearer);
     }
     headers.set(BACKEND_AUTH_HEADER, bearer);
+  }
+
+  // The backend can accept an internal tenant-selection header when it rides
+  // with the proxy secret added below. A browser must never get this proxy to
+  // vouch for one, so no `x-internal-*` header is forwarded.
+  for (const name of [...headers.keys()]) {
+    if (name.toLowerCase().startsWith(INTERNAL_HEADER_PREFIX)) headers.delete(name);
   }
 
   headers.delete(BFF_IDENTITY_HEADER);
@@ -82,6 +91,17 @@ export function buildProxyResponseHeaders(
   return headers;
 }
 
+const UNSAFE_PATH_SEGMENT = /^\.{1,2}$|[/\\?#%]|^$/;
+
+/**
+ * True when a catch-all segment would let the upstream URL leave /api/v2/:
+ * a dot segment, an empty one, or one that decodes to a path separator, a
+ * query or fragment marker, or a further percent escape.
+ */
+export function hasUnsafePathSegment(path: readonly string[]): boolean {
+  return path.some((segment) => UNSAFE_PATH_SEGMENT.test(segment));
+}
+
 export function isValidRequestId(value: string | null | undefined): value is string {
   return typeof value === "string" && REQUEST_ID_PATTERN.test(value);
 }
@@ -97,21 +117,6 @@ function ensureRequestId(headers: Headers): string {
 function normalizeBearer(value: string): string {
   const trimmed = value.trim();
   return trimmed.toLowerCase().startsWith("bearer ") ? trimmed : `Bearer ${trimmed}`;
-}
-
-function readCookie(cookieHeader: string | null, name: string): string | null {
-  if (!cookieHeader) return null;
-  for (const part of cookieHeader.split(";")) {
-    const [rawName, ...rawValue] = part.trim().split("=");
-    if (rawName === name) {
-      try {
-        return decodeURIComponent(rawValue.join("="));
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
 }
 
 function stripCookie(headers: Headers, name: string): void {

@@ -179,7 +179,6 @@ class TenancyMiddleware(BaseHTTPMiddleware):
                     "error": {
                         "code": "Platform.TenantForbidden",
                         "message": "Tenant is not allowed in single-academy launch mode.",
-                        "details": {"academy_id": resolved_academy_id},
                     }
                 },
             )
@@ -195,6 +194,9 @@ class TenancyMiddleware(BaseHTTPMiddleware):
                 log.info("tenant_status_check_failed: %s", exc)
                 servable, reason = False, "tenant_status_unavailable"
             if not servable:
+                # The caller is anonymous at this point: the internal academy
+                # id and the suspension reason stay in the log, not the body.
+                log.info("tenant_not_servable academy_id=%s reason=%s", resolved_academy_id, reason)
                 if is_public_page:
                     return _public_not_found()
                 return JSONResponse(
@@ -203,10 +205,6 @@ class TenancyMiddleware(BaseHTTPMiddleware):
                         "error": {
                             "code": "Platform.TenantNotServable",
                             "message": "Tenant is not currently servable.",
-                            "details": {
-                                "academy_id": resolved_academy_id,
-                                "reason": reason,
-                            },
                         }
                     },
                 )

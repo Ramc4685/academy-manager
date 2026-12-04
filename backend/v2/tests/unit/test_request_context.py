@@ -718,3 +718,44 @@ def test_middleware_without_claims_sets_no_sentry_user(monkeypatch) -> None:
 
     assert response.status_code == 401
     assert calls["user"] is None
+
+
+def test_event_scrubber_redacts_proxy_credentials_in_request_headers() -> None:
+    from backend.v2.shared.observability.errors import build_event_scrubber
+
+    event: dict[str, Any] = {
+        "request": {
+            "headers": {
+                "X-Courtmastr-Auth": "Bearer firebase-token",
+                "x-courtmastr-identity": "firebase-token",
+                "X-Cm-Proxy-Auth": "proxy-secret",
+                "X-Request-Id": "req-1",
+            }
+        }
+    }
+    build_event_scrubber().scrub_event(event)
+
+    text = json.dumps(event["request"]["headers"], default=str)
+    assert "firebase-token" not in text
+    assert "proxy-secret" not in text
+    assert event["request"]["headers"]["X-Request-Id"] == "req-1"
+
+
+def test_sentry_init_never_attaches_request_bodies(monkeypatch) -> None:
+    import sentry_sdk
+
+    captured: dict[str, Any] = {}
+    monkeypatch.setattr(sentry_sdk, "init", lambda **kwargs: captured.update(kwargs))
+
+    configure_error_tracking(Settings(sentry_dsn="https://key@sentry.example/1", env="staging"))
+
+    assert captured["max_request_body_size"] == "never"
+
+
+def test_device_token_paths_are_redacted_in_request_logs() -> None:
+    from backend.v2.shared.observability.request_context import redact_secret_path
+
+    assert redact_secret_path("/api/v2/me/devices/fcm-token-abc") == (
+        "/api/v2/me/devices/[redacted]"
+    )
+    assert redact_secret_path("/api/v2/me/devices") == "/api/v2/me/devices"

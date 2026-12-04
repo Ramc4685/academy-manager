@@ -31,7 +31,12 @@ _QUIET_PATHS = frozenset({"/api/v2/healthz"})
 
 # Paths whose last segment IS the credential (a calendar subscription, a
 # certificate share link). They never reach logs or Sentry in full.
-SECRET_PATH_PREFIXES = ("/api/v2/calendar-feed/", "/api/v2/public/certificates/")
+SECRET_PATH_PREFIXES = (
+    "/api/v2/calendar-feed/",
+    "/api/v2/public/certificates/",
+    # DELETE /me/devices/{token}: the path carries a push-notification token.
+    "/api/v2/me/devices/",
+)
 
 
 def redact_secret_path(path: str) -> str:

@@ -1,10 +1,12 @@
 const BFF_IDENTITY_COOKIE = "__cm_identity";
 
-export function setBffIdentityCookie(token: string): void {
+// A presence marker for the edge middleware ("a session exists"), never the
+// token itself: the proxy does not read it as a credential, and keeping the
+// Firebase ID token out of a JS-readable cookie keeps it out of every request
+// the browser makes to the site.
+export function setBffIdentityCookie(): void {
   if (typeof document === "undefined") return;
-  document.cookie = `${BFF_IDENTITY_COOKIE}=${encodeURIComponent(
-    token
-  )}; ${baseCookieAttributes(3600)}`;
+  document.cookie = `${BFF_IDENTITY_COOKIE}=1; ${baseCookieAttributes(3600)}`;
 }
 
 export function clearBffIdentityCookie(): void {
