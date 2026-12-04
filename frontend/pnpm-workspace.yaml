@@ -11,7 +11,10 @@ overrides:
   '@grpc/grpc-js': 1.14.5
   esbuild: 0.28.1
   tmp: 0.2.7
-  'miniflare>ws': 8.21.0
+  # GHSA-37g9-w4hg-h9qr (ws <8.23.0 memory exhaustion via automatic pong
+  # replies); patched in >=8.23.0. Dev and build tooling only (lighthouse,
+  # wrangler/miniflare).
+  ws@8: ^8.23.0
   undici: ^7.29.1
   # GHSA-2vr4-cq9g-pvrc / GHSA-rpw4-54j3-4h4q / GHSA-j6r3-76f7-8jcv
   # (ip-address SSRF classifier and subnet-family bypasses); patched in
@@ -77,6 +80,13 @@ overrides:
   # firebase > @firebase/database > faye-websocket. The app never imports the
   # Realtime Database SDK, so this is a lockfile floor, not a bundle change.
   websocket-driver: '>=0.8.2'
+  # GHSA-ghv9-86vm-4v8m / GHSA-m6qr-m48x-3xhh (cross-spawn <7.1.0 argument
+  # injection on Windows); patched in >=7.1.0. Dev-only, via eslint.
+  cross-spawn: ^7.1.0
+  # GHSA-6jpm-p5cq-9q44 (terser <5.51.3); build-time only, via @opennextjs/aws.
+  terser@5: ^5.51.3
+  # GHSA-xffm-g5w8-qvg7 (@eslint/plugin-kit <0.3.4); dev-only, via eslint.
+  '@eslint/plugin-kit': '>=0.3.4'
   # GHSA-3g3m-2fjr-6pw4 / GHSA-qxr8-q827-836c (glob) and GHSA-c859-jr93-m5j4
   # (minimatch <=11.0.7); patched in glob >=14.0.6, which pulls minimatch
   # >=11.0.8. Build-time only, via @serwist/next.

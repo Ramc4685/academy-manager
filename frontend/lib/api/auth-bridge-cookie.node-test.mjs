@@ -36,12 +36,12 @@ function withBrowserCookieTarget(protocol, fn) {
   }
 }
 
-test("sets the BFF identity bridge cookie for same-origin API requests", () => {
+test("sets the BFF identity cookie as a presence marker, never the token", () => {
   withBrowserCookieTarget("http:", (writes) => {
-    setBffIdentityCookie("token with spaces");
+    setBffIdentityCookie();
 
     assert.equal(writes.length, 1);
-    assert.match(writes[0], /^__cm_identity=token%20with%20spaces;/);
+    assert.match(writes[0], /^__cm_identity=1;/);
     assert.match(writes[0], /Path=\//);
     assert.match(writes[0], /SameSite=Strict/);
     assert.match(writes[0], /Max-Age=3600/);

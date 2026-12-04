@@ -50,29 +50,44 @@ class RequestBodyLimitMiddleware:
             return
 
         received = 0
-        response_started = False
+        too_large = False
+        responded = False
 
         async def limited_receive() -> Message:
-            nonlocal received
+            nonlocal received, too_large
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
                 if received > self._max:
+                    too_large = True
                     raise _BodyTooLarge
             return message
 
-        async def tracking_send(message: Message) -> None:
-            nonlocal response_started
+        async def guarded_send(message: Message) -> None:
+            nonlocal responded
+            if too_large:
+                # Whatever sits between here and the route may have turned the
+                # abort into its own error response (FastAPI answers a failed
+                # body read with 400, a BaseHTTPMiddleware with 500). The
+                # caller gets the one true answer instead.
+                if not responded:
+                    responded = True
+                    await _send_too_large(send)
+                return
             if message["type"] == "http.response.start":
-                response_started = True
+                responded = True
             await send(message)
 
         try:
-            await self._app(scope, limited_receive, tracking_send)
-        except _BodyTooLarge:
-            if response_started:
+            await self._app(scope, limited_receive, guarded_send)
+        except Exception:
+            # anyio wraps the abort in an ExceptionGroup under
+            # BaseHTTPMiddleware, so match on the flag, not the type.
+            if not too_large:
                 raise
-            await _send_too_large(send)
+            if not responded:
+                responded = True
+                await _send_too_large(send)
 
 
 def _declared_length(scope: Scope) -> int | None:

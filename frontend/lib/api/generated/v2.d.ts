@@ -13515,6 +13515,45 @@ export interface components {
             /** Student Id */
             student_id: string;
         };
+        /** ChildProfileInput */
+        ChildProfileInput: {
+            /**
+             * Date Of Birth
+             * @default
+             */
+            date_of_birth: string;
+            /**
+             * Emergency Contact Name
+             * @default
+             */
+            emergency_contact_name: string;
+            /**
+             * Emergency Contact Phone
+             * @default
+             */
+            emergency_contact_phone: string;
+            /**
+             * First Name
+             * @default
+             */
+            first_name: string;
+            /**
+             * Last Name
+             * @default
+             */
+            last_name: string;
+            /**
+             * Medical Notes
+             * @default
+             */
+            medical_notes: string;
+            /**
+             * Skill Level
+             * @default
+             * @enum {string}
+             */
+            skill_level: "beginner" | "intermediate" | "advanced" | "";
+        };
         /** ChildProfileView */
         ChildProfileView: {
             /**
@@ -18553,6 +18592,36 @@ export interface components {
              */
             parent: string[];
         };
+        /** ParentProfileInput */
+        ParentProfileInput: {
+            /** Email */
+            email?: string | null;
+            /**
+             * First Name
+             * @default
+             */
+            first_name: string;
+            /**
+             * Heard From
+             * @default
+             */
+            heard_from: string;
+            /**
+             * Last Name
+             * @default
+             */
+            last_name: string;
+            /**
+             * Phone
+             * @default
+             */
+            phone: string;
+            /**
+             * Referral Code
+             * @default
+             */
+            referral_code: string;
+        };
         /** ParentProfileView */
         ParentProfileView: {
             /** Email */
@@ -19064,7 +19133,7 @@ export interface components {
              * @default false
              */
             accept_waiver: boolean;
-            child_profile?: components["schemas"]["ChildProfileView"] | null;
+            child_profile?: components["schemas"]["ChildProfileInput"] | null;
             /**
              * Consent
              * @default false
@@ -19076,7 +19145,7 @@ export interface components {
                     [key: string]: string;
                 };
             } | null;
-            parent_profile?: components["schemas"]["ParentProfileView"] | null;
+            parent_profile?: components["schemas"]["ParentProfileInput"] | null;
             /** Selected Session Id */
             selected_session_id?: string | null;
             /** Signer Name */

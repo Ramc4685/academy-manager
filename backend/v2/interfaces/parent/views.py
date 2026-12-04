@@ -24,29 +24,26 @@ from backend.v2.shared.comms import MAX_ACADEMY_MESSAGE_BODY
 # --- Onboarding ---
 
 
-# These two models also serialise stored applications back to the parent, so
-# the bounds sit well above anything the wizard accepts today: they exist to
-# stop multi-megabyte drafts, not to tighten the form.
 class ParentProfileView(BaseModel):
-    first_name: str = Field(default="", max_length=200)
-    last_name: str = Field(default="", max_length=200)
-    email: str | None = Field(default=None, max_length=320)
-    phone: str = Field(default="", max_length=64)
+    first_name: str = ""
+    last_name: str = ""
+    email: str | None = None
+    phone: str = ""
     heard_from: str = Field(default="", max_length=80, pattern=r"^[A-Za-z0-9_.-]*$")
     #: L9 C2: the referral code the family arrived with (same token rule).
     referral_code: str = Field(default="", max_length=80, pattern=r"^[A-Za-z0-9_.-]*$")
 
 
 class ChildProfileView(BaseModel):
-    first_name: str = Field(default="", max_length=200)
-    last_name: str = Field(default="", max_length=200)
-    date_of_birth: str = Field(default="", max_length=32)
+    first_name: str = ""
+    last_name: str = ""
+    date_of_birth: str = ""
     skill_level: Literal["beginner", "intermediate", "advanced", ""] = ""
     # Optional on the DTO — the wizard autosaves partial drafts per step.
     # Completeness is enforced at checkout, not here. Issue #380.
-    emergency_contact_name: str = Field(default="", max_length=200)
-    emergency_contact_phone: str = Field(default="", max_length=64)
-    medical_notes: str = Field(default="", max_length=4000)
+    emergency_contact_name: str = ""
+    emergency_contact_phone: str = ""
+    medical_notes: str = ""
 
     @field_validator("date_of_birth")
     @classmethod
@@ -107,9 +104,28 @@ class ParentRegistrationList(BaseModel):
     registrations: list[ParentRegistrationView]
 
 
+# Request-only twins of the two profile views. The views also serialise stored
+# applications back to the parent, so bounding them could turn a read of an
+# older draft into a 500; the limits apply to what a parent can newly submit.
+class ParentProfileInput(ParentProfileView):
+    first_name: str = Field(default="", max_length=200)
+    last_name: str = Field(default="", max_length=200)
+    email: str | None = Field(default=None, max_length=320)
+    phone: str = Field(default="", max_length=64)
+
+
+class ChildProfileInput(ChildProfileView):
+    first_name: str = Field(default="", max_length=200)
+    last_name: str = Field(default="", max_length=200)
+    date_of_birth: str = Field(default="", max_length=32)
+    emergency_contact_name: str = Field(default="", max_length=200)
+    emergency_contact_phone: str = Field(default="", max_length=64)
+    medical_notes: str = Field(default="", max_length=4000)
+
+
 class PatchApplicationRequest(BaseModel):
-    parent_profile: ParentProfileView | None = None
-    child_profile: ChildProfileView | None = None
+    parent_profile: ParentProfileInput | None = None
+    child_profile: ChildProfileInput | None = None
     selected_session_id: str | None = Field(default=None, max_length=64)
     accept_waiver: bool = False
     # Required with ``accept_waiver``: typed full name and the consent box.

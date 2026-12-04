@@ -73,8 +73,24 @@ def test_a_flood_of_single_hit_keys_does_not_evict_a_busy_bucket() -> None:
     for _ in range(50):
         limiter._hit(busy, 100, 600, now=0.0)
     for index in range(20):
-        limiter._hit((f"ip-{index}", "/p"), 10, 600, now=float(index + 1))
-        limiter._evict_over_capacity()
+        key = (f"ip-{index}", "/p")
+        limiter._hit(key, 10, 600, now=float(index + 1))
+        limiter._evict_over_capacity(keep={key})
+        assert key in limiter._buckets
 
     assert limiter._buckets[busy][1] == 50
     assert len(limiter._buckets) == 5
+
+
+def test_the_bucket_just_counted_survives_even_when_it_is_the_coldest() -> None:
+    limiter = InMemoryRateLimitMiddleware(app=lambda *_: None, max_buckets=2)
+    for name in ("a", "b"):
+        for _ in range(5):
+            limiter._hit((name, "/p"), 100, 600, now=0.0)
+    fresh = ("fresh", "/p")
+    limiter._hit(fresh, 10, 600, now=1.0)
+
+    limiter._evict_over_capacity(keep={fresh})
+
+    assert fresh in limiter._buckets
+    assert len(limiter._buckets) == 2

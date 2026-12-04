@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildProxyHeaders,
   buildProxyResponseHeaders,
-  hasUnsafePathSegment,
+  buildUpstreamPath,
 } from "./proxy-headers";
 
 describe("buildProxyHeaders proxy auth", () => {
@@ -41,7 +41,9 @@ describe("buildProxyHeaders proxy auth", () => {
 
 describe("buildProxyHeaders identity", () => {
   it("never promotes the identity cookie to a bearer token", () => {
-    const inbound = new Headers({ cookie: "__cm_identity=stolen-token; theme=dark" });
+    const inbound = new Headers({
+      cookie: "__cm_identity=stolen-token; theme=dark",
+    });
 
     const headers = buildProxyHeaders(inbound, "https:");
 
@@ -87,14 +89,16 @@ describe("request id propagation", () => {
 
   it("prefers the upstream echo over the minted id and drops an invalid echo", () => {
     expect(
-      buildProxyResponseHeaders(new Headers({ "x-request-id": "from-backend" }), "minted").get(
-        "x-request-id"
-      )
+      buildProxyResponseHeaders(
+        new Headers({ "x-request-id": "from-backend" }),
+        "minted",
+      ).get("x-request-id"),
     ).toBe("from-backend");
     expect(
-      buildProxyResponseHeaders(new Headers({ "x-request-id": "bad value" }), "minted").get(
-        "x-request-id"
-      )
+      buildProxyResponseHeaders(
+        new Headers({ "x-request-id": "bad value" }),
+        "minted",
+      ).get("x-request-id"),
     ).toBe("minted");
   });
 
@@ -110,7 +114,7 @@ describe("request id propagation", () => {
         "content-encoding": "gzip",
         "content-length": "123",
         "content-type": "application/json",
-      })
+      }),
     );
     expect(response.get("content-encoding")).toBeNull();
     expect(response.get("content-length")).toBeNull();
@@ -118,24 +122,50 @@ describe("request id propagation", () => {
   });
 });
 
-describe("hasUnsafePathSegment", () => {
-  it("accepts ordinary API paths", () => {
-    expect(hasUnsafePathSegment(["admin", "invoices", "01JABCDEF", "charge"])).toBe(false);
-    expect(hasUnsafePathSegment(["calendar-feed", "tok_en-123.ics"])).toBe(false);
+describe("buildUpstreamPath", () => {
+  it("keeps ordinary API paths, encoding each segment", () => {
+    expect(
+      buildUpstreamPath(["admin", "invoices", "01JABCDEF", "charge"]),
+    ).toBe("/api/v2/admin/invoices/01JABCDEF/charge");
+    expect(buildUpstreamPath(["calendar-feed", "tok_en-123.ics"])).toBe(
+      "/api/v2/calendar-feed/tok_en-123.ics",
+    );
+    expect(buildUpstreamPath(["me", "devices", "fcm:tok+en@x"])).toBe(
+      "/api/v2/me/devices/fcm%3Atok%2Ben%40x",
+    );
   });
 
-  it("rejects segments that would escape /api/v2/ or inject a query", () => {
+  it("refuses dot and empty segments, including ones padded with tabs or newlines", () => {
     for (const path of [
       ["..", "..", "openapi.json"],
       ["admin", "."],
+      ["admin", ""],
+      [".\t.", ".\t.", "docs"],
+      [".\n.", "docs"],
+    ]) {
+      expect(buildUpstreamPath(path)).toBeNull();
+    }
+  });
+
+  it("cannot be steered out of /api/v2/ or into a query by a decoded segment", () => {
+    const origin = "https://api.example.test";
+    for (const path of [
       ["../../openapi.json"],
       ["admin", "users?role=owner"],
       ["admin", "a#b"],
       ["admin", "..%2F..%2Fdocs"],
       ["admin", "a\\b"],
-      ["admin", ""],
     ]) {
-      expect(hasUnsafePathSegment(path)).toBe(true);
+      const built = buildUpstreamPath(path);
+      expect(built).not.toBeNull();
+      const url = new URL(built as string, origin);
+      expect(url.origin).toBe(origin);
+      expect(
+        url.pathname.startsWith("/api/v2/admin") ||
+          url.pathname.startsWith("/api/v2/..%2F"),
+      ).toBe(true);
+      expect(url.search).toBe("");
+      expect(url.hash).toBe("");
     }
   });
 });

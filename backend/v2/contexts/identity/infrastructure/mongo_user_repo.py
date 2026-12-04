@@ -1261,18 +1261,19 @@ class MongoUserRepository:
         academy's say. So does an active platform role, which is not tied to
         an academy at all.
         """
+        # One message for both cases: the admin learns the edit is refused,
+        # not where else this person belongs or what platform role they hold.
+        locked = SharedAccountEmailLocked(
+            "This person's sign-in email cannot be changed here. "
+            "They can change it themselves, or contact support."
+        )
         if await self._membership_statuses_elsewhere(doc, academy_id=academy_id):
-            raise SharedAccountEmailLocked(
-                "This person also belongs to another academy, so their sign-in email "
-                "cannot be changed here. They can change it themselves, or contact support."
-            )
+            raise locked
         aliases = list(self._membership_aliases(doc))
         if aliases and await self._db["platform_roles"].find_one(
             {"user_id": {"$in": aliases}, "status": "active"}, {"_id": 1}
         ):
-            raise SharedAccountEmailLocked(
-                "This person holds a platform role, so their sign-in email cannot be changed here."
-            )
+            raise locked
 
     async def _assert_not_last_owner(self, doc: dict[str, Any], *, academy_id: str) -> None:
         """Refuse a change that would leave the academy with no live owner (#553).

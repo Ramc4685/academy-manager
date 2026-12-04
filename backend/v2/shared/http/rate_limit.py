@@ -8,16 +8,17 @@ here (see GAPS.md #3).
 
 from __future__ import annotations
 
-import hmac
 import ipaddress
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from math import ceil
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
+
+from backend.v2.shared.http.client_ip import configured_proxy_secret, presents_proxy_secret
 
 Clock = Callable[[], float]
 
@@ -132,14 +133,12 @@ def request_host(request: Request) -> str:
 
 
 def _from_trusted_proxy(request: Request) -> bool:
-    state = getattr(getattr(request, "app", None), "state", None)
-    secret = getattr(state, "proxy_shared_secret", None)
-    if not secret:
+    secret = configured_proxy_secret(request)
+    if secret is None:
         # No secret configured (local dev, tests): there is no proxy to
         # distinguish from, so keep the forwarded host as before.
         return True
-    presented = request.headers.get(_PROXY_AUTH_HEADER)
-    return presented is not None and hmac.compare_digest(presented, secret)
+    return presents_proxy_secret(request, secret)
 
 
 def _rate_key_for_ip(address: str) -> str:
@@ -206,14 +205,16 @@ class InMemoryRateLimitMiddleware(BaseHTTPMiddleware):
         now = self._clock()
         self._evict_expired(now)
         path = self._prefix_for(request) or request.url.path
-        retry_after = self._hit((self._client_key(request), path), limit, window_seconds, now)
+        client_bucket = (self._client_key(request), path)
+        counted = {client_bucket}
+        retry_after = self._hit(client_bucket, limit, window_seconds, now)
         if retry_after is None:
             host_limit = _PER_HOST_LIMITS.get((request.method.upper(), path))
             if host_limit is not None:
-                retry_after = self._hit(
-                    ("host:" + request_host(request), path), host_limit[0], host_limit[1], now
-                )
-        self._evict_over_capacity()
+                host_bucket = ("host:" + request_host(request), path)
+                counted.add(host_bucket)
+                retry_after = self._hit(host_bucket, host_limit[0], host_limit[1], now)
+        self._evict_over_capacity(keep=counted)
         if retry_after is None:
             return await call_next(request)
 
@@ -272,12 +273,10 @@ class InMemoryRateLimitMiddleware(BaseHTTPMiddleware):
     def _client_key(self, request: Request) -> str:
         # Truthy check: an empty-string secret must never validate (an empty
         # x-cm-proxy-auth header would pass compare_digest against it).
-        if self._proxy_shared_secret:
-            presented = request.headers.get(_PROXY_AUTH_HEADER)
-            if presented is not None and hmac.compare_digest(presented, self._proxy_shared_secret):
-                cf_connecting_ip = request.headers.get("cf-connecting-ip")
-                if cf_connecting_ip:
-                    return _rate_key_for_ip(cf_connecting_ip)
+        if presents_proxy_secret(request, self._proxy_shared_secret):
+            cf_connecting_ip = request.headers.get("cf-connecting-ip")
+            if cf_connecting_ip:
+                return _rate_key_for_ip(cf_connecting_ip)
         fly_client_ip = request.headers.get("fly-client-ip")
         if fly_client_ip:
             return _rate_key_for_ip(fly_client_ip)
@@ -294,13 +293,17 @@ class InMemoryRateLimitMiddleware(BaseHTTPMiddleware):
         for key in expired:
             self._buckets.pop(key, None)
 
-    def _evict_over_capacity(self) -> None:
+    def _evict_over_capacity(self, keep: Collection[tuple[str, str]] = ()) -> None:
         overflow = len(self._buckets) - self._max_buckets
         if overflow <= 0:
             return
         # Least-hit first, then oldest: a flood of one-request keys must not
         # push out (and so reset) a bucket that is busy counting real traffic.
-        coldest = sorted(self._buckets.items(), key=lambda item: (item[1][1], item[1][0]))
+        # The buckets this request just counted are never the ones dropped.
+        coldest = sorted(
+            (item for item in self._buckets.items() if item[0] not in keep),
+            key=lambda item: (item[1][1], item[1][0]),
+        )
         for key, _ in coldest[:overflow]:
             self._buckets.pop(key, None)
 

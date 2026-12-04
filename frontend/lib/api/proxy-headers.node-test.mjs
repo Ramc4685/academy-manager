@@ -33,7 +33,7 @@ test("keeps an existing Authorization header ahead of the bridge header", () => 
   assert.equal(headers.get("x-courtmastr-auth"), "Bearer bridge-token");
 });
 
-test("maps the BFF identity cookie and strips it from the backend request", () => {
+test("never treats the BFF identity cookie as a credential, and strips it", () => {
   const headers = buildProxyHeaders(
     new Headers({
       cookie: "theme=dark; __cm_identity=firebase-cookie-token; other=1",
@@ -41,8 +41,8 @@ test("maps the BFF identity cookie and strips it from the backend request", () =
     "https:"
   );
 
-  assert.equal(headers.get("authorization"), "Bearer firebase-cookie-token");
-  assert.equal(headers.get("x-courtmastr-auth"), "Bearer firebase-cookie-token");
+  assert.equal(headers.get("authorization"), null);
+  assert.equal(headers.get("x-courtmastr-auth"), null);
   assert.equal(headers.get("cookie"), "theme=dark; other=1");
 });
 

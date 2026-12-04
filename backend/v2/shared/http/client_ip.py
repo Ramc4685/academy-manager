@@ -22,16 +22,28 @@ from fastapi import Request
 _PROXY_AUTH_HEADER = "x-cm-proxy-auth"
 
 
-def request_ip(request: Request) -> str | None:
+def configured_proxy_secret(request: Request) -> str | None:
     state = getattr(getattr(request, "app", None), "state", None)
-    secret = getattr(state, "proxy_shared_secret", None)
-    # Truthy check: an empty secret must never validate an empty header.
-    if secret:
-        presented = request.headers.get(_PROXY_AUTH_HEADER)
-        if presented is not None and hmac.compare_digest(presented, secret):
-            cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
-            if _valid_ip(cf_ip):
-                return cf_ip
+    return getattr(state, "proxy_shared_secret", None) or None
+
+
+def presents_proxy_secret(request: Request, secret: str | None) -> bool:
+    """True when the request carries ``x-cm-proxy-auth`` matching ``secret``.
+
+    Truthy check on the secret: an empty one must never validate an empty
+    header.
+    """
+    if not secret:
+        return False
+    presented = request.headers.get(_PROXY_AUTH_HEADER)
+    return presented is not None and hmac.compare_digest(presented, secret)
+
+
+def request_ip(request: Request) -> str | None:
+    if presents_proxy_secret(request, configured_proxy_secret(request)):
+        cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
+        if _valid_ip(cf_ip):
+            return cf_ip
     fly_ip = (request.headers.get("fly-client-ip") or "").strip()
     if _valid_ip(fly_ip):
         return fly_ip

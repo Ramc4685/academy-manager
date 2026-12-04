@@ -13818,7 +13818,7 @@
         "title": "ChildPracticeView",
         "type": "object"
       },
-      "ChildProfileView": {
+      "ChildProfileInput": {
         "properties": {
           "date_of_birth": {
             "default": "",
@@ -13853,6 +13853,53 @@
           "medical_notes": {
             "default": "",
             "maxLength": 4000,
+            "title": "Medical Notes",
+            "type": "string"
+          },
+          "skill_level": {
+            "default": "",
+            "enum": [
+              "beginner",
+              "intermediate",
+              "advanced",
+              ""
+            ],
+            "title": "Skill Level",
+            "type": "string"
+          }
+        },
+        "title": "ChildProfileInput",
+        "type": "object"
+      },
+      "ChildProfileView": {
+        "properties": {
+          "date_of_birth": {
+            "default": "",
+            "title": "Date Of Birth",
+            "type": "string"
+          },
+          "emergency_contact_name": {
+            "default": "",
+            "title": "Emergency Contact Name",
+            "type": "string"
+          },
+          "emergency_contact_phone": {
+            "default": "",
+            "title": "Emergency Contact Phone",
+            "type": "string"
+          },
+          "first_name": {
+            "default": "",
+            "title": "First Name",
+            "type": "string"
+          },
+          "last_name": {
+            "default": "",
+            "title": "Last Name",
+            "type": "string"
+          },
+          "medical_notes": {
+            "default": "",
             "title": "Medical Notes",
             "type": "string"
           },
@@ -27904,7 +27951,7 @@
         "title": "ParentProfileGapsView",
         "type": "object"
       },
-      "ParentProfileView": {
+      "ParentProfileInput": {
         "properties": {
           "email": {
             "anyOf": [
@@ -27940,6 +27987,52 @@
           "phone": {
             "default": "",
             "maxLength": 64,
+            "title": "Phone",
+            "type": "string"
+          },
+          "referral_code": {
+            "default": "",
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9_.-]*$",
+            "title": "Referral Code",
+            "type": "string"
+          }
+        },
+        "title": "ParentProfileInput",
+        "type": "object"
+      },
+      "ParentProfileView": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "first_name": {
+            "default": "",
+            "title": "First Name",
+            "type": "string"
+          },
+          "heard_from": {
+            "default": "",
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9_.-]*$",
+            "title": "Heard From",
+            "type": "string"
+          },
+          "last_name": {
+            "default": "",
+            "title": "Last Name",
+            "type": "string"
+          },
+          "phone": {
+            "default": "",
             "title": "Phone",
             "type": "string"
           },
@@ -29298,7 +29391,7 @@
           "child_profile": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ChildProfileView"
+                "$ref": "#/components/schemas/ChildProfileInput"
               },
               {
                 "type": "null"
@@ -29338,7 +29431,7 @@
           "parent_profile": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ParentProfileView"
+                "$ref": "#/components/schemas/ParentProfileInput"
               },
               {
                 "type": "null"

@@ -21,7 +21,10 @@ const HOP_BY_HOP_HEADERS = new Set([
   "upgrade",
 ]);
 
-export function buildProxyHeaders(requestHeaders: Headers, protocol: string): Headers {
+export function buildProxyHeaders(
+  requestHeaders: Headers,
+  protocol: string,
+): Headers {
   const headers = new Headers(requestHeaders);
   const host = requestHeaders.get("host");
 
@@ -35,7 +38,8 @@ export function buildProxyHeaders(requestHeaders: Headers, protocol: string): He
   // `__cm_identity` cookie is a presence marker for middleware.ts and is never
   // promoted to a credential: every *.courtmastr.com tenant host is same-site,
   // so a cookie-derived bearer would let one tenant's page act on another's.
-  const bridgedAuth = headers.get(BFF_IDENTITY_HEADER) ?? headers.get(BACKEND_AUTH_HEADER);
+  const bridgedAuth =
+    headers.get(BFF_IDENTITY_HEADER) ?? headers.get(BACKEND_AUTH_HEADER);
   if (bridgedAuth) {
     const bearer = normalizeBearer(bridgedAuth);
     if (!headers.has("authorization")) {
@@ -48,7 +52,8 @@ export function buildProxyHeaders(requestHeaders: Headers, protocol: string): He
   // with the proxy secret added below. A browser must never get this proxy to
   // vouch for one, so no `x-internal-*` header is forwarded.
   for (const name of [...headers.keys()]) {
-    if (name.toLowerCase().startsWith(INTERNAL_HEADER_PREFIX)) headers.delete(name);
+    if (name.toLowerCase().startsWith(INTERNAL_HEADER_PREFIX))
+      headers.delete(name);
   }
 
   headers.delete(BFF_IDENTITY_HEADER);
@@ -72,7 +77,7 @@ export function buildProxyHeaders(requestHeaders: Headers, protocol: string): He
 
 export function buildProxyResponseHeaders(
   upstreamHeaders: Headers,
-  requestId?: string | null
+  requestId?: string | null,
 ): Headers {
   const headers = new Headers(upstreamHeaders);
   for (const header of HOP_BY_HOP_HEADERS) {
@@ -85,24 +90,37 @@ export function buildProxyResponseHeaders(
   // The backend echoes X-Request-ID; if it did not (e.g. an edge 502 before
   // the app saw the request) fall back to the id we sent so the browser
   // always gets one to show as a reference.
-  if (!isValidRequestId(headers.get(REQUEST_ID_HEADER)) && isValidRequestId(requestId)) {
+  if (
+    !isValidRequestId(headers.get(REQUEST_ID_HEADER)) &&
+    isValidRequestId(requestId)
+  ) {
     headers.set(REQUEST_ID_HEADER, requestId as string);
   }
   return headers;
 }
 
-const UNSAFE_PATH_SEGMENT = /^\.{1,2}$|[/\\?#%]|^$/;
-
 /**
- * True when a catch-all segment would let the upstream URL leave /api/v2/:
- * a dot segment, an empty one, or one that decodes to a path separator, a
- * query or fragment marker, or a further percent escape.
+ * The upstream path for a catch-all match, or null when it must be refused.
+ *
+ * Next hands the segments decoded, so each one is re-encoded: a segment can
+ * then never contribute a path separator, a query or fragment marker, or a
+ * tab or newline that URL parsing would silently drop. That leaves dot
+ * segments (which survive encoding and would climb out of /api/v2/) and empty
+ * segments to refuse outright.
  */
-export function hasUnsafePathSegment(path: readonly string[]): boolean {
-  return path.some((segment) => UNSAFE_PATH_SEGMENT.test(segment));
+export function buildUpstreamPath(path: readonly string[]): string | null {
+  const encoded: string[] = [];
+  for (const segment of path) {
+    const bare = segment.replace(/[\t\n\r]/g, "");
+    if (bare === "" || bare === "." || bare === "..") return null;
+    encoded.push(encodeURIComponent(segment));
+  }
+  return `/api/v2/${encoded.join("/")}`;
 }
 
-export function isValidRequestId(value: string | null | undefined): value is string {
+export function isValidRequestId(
+  value: string | null | undefined,
+): value is string {
   return typeof value === "string" && REQUEST_ID_PATTERN.test(value);
 }
 
@@ -116,7 +134,9 @@ function ensureRequestId(headers: Headers): string {
 
 function normalizeBearer(value: string): string {
   const trimmed = value.trim();
-  return trimmed.toLowerCase().startsWith("bearer ") ? trimmed : `Bearer ${trimmed}`;
+  return trimmed.toLowerCase().startsWith("bearer ")
+    ? trimmed
+    : `Bearer ${trimmed}`;
 }
 
 function stripCookie(headers: Headers, name: string): void {
