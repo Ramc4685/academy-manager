@@ -58,7 +58,9 @@ from backend.v2.contexts.identity.application.ports import (
     TokenVerifier,
 )
 from backend.v2.contexts.identity.application.token_claims import (
+    APPLE_SIGN_IN_PROVIDER,
     require_verified_email,
+    sign_in_provider,
 )
 from backend.v2.contexts.identity.domain.errors import InvalidToken, UserInactive
 from backend.v2.contexts.identity.domain.models import AcademyMembership, User
@@ -66,9 +68,6 @@ from backend.v2.shared.events import DomainEvent, Outbox
 from backend.v2.shared.ids import new_ulid
 
 log = logging.getLogger(__name__)
-
-#: Firebase ``sign_in_provider`` for Sign in with Apple.
-APPLE_PROVIDER = "apple.com"
 
 #: Upper bound for a client-forwarded name; longer input is truncated.
 MAX_DISPLAY_NAME_HINT = 120
@@ -94,15 +93,6 @@ def clean_display_name_hint(value: object) -> str:
         if ch.isspace() or unicodedata.category(ch) not in _DROPPED_CATEGORIES
     )
     return " ".join(visible.split())[:MAX_DISPLAY_NAME_HINT].strip()
-
-
-def _sign_in_provider(token_claims: dict[str, object]) -> str | None:
-    firebase_claims = token_claims.get("firebase")
-    if isinstance(firebase_claims, dict):
-        provider = firebase_claims.get("sign_in_provider")
-        if isinstance(provider, str):
-            return provider
-    return None
 
 
 class WelcomeEmailRequestedPayload(BaseModel):
@@ -161,7 +151,7 @@ class RegisterPublicParent:
             raise InvalidToken("token missing uid")
 
         token_name = clean_display_name_hint(token_claims.get("name"))
-        is_apple = _sign_in_provider(token_claims) == APPLE_PROVIDER
+        is_apple = sign_in_provider(token_claims) == APPLE_SIGN_IN_PROVIDER
         # The forwarded hint exists only for Sign in with Apple.
         hint = clean_display_name_hint(display_name_hint) if is_apple else ""
 

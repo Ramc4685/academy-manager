@@ -488,6 +488,8 @@ async def test_claims_carry_the_verified_tokens_sign_in_provider() -> None:
     )
     claims = await uc.execute("fake-token", resolved_academy_id="academy-court")
     assert claims.sign_in_provider == "apple.com"
+    assert claims.token_email == "coach@example.com"
+    assert claims.token_email_verified is True
 
     claims = await _build().execute("fake-token", resolved_academy_id="academy-court")
     assert claims.sign_in_provider is None

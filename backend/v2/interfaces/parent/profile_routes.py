@@ -10,8 +10,12 @@ persisted.
 
 from __future__ import annotations
 
+import logging
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException
 
+from backend.v2.contexts.identity.application.token_claims import APPLE_SIGN_IN_PROVIDER
 from backend.v2.interfaces.parent.deps import ParentUseCases, get_parent_use_cases
 from backend.v2.interfaces.parent.views import (
     ParentSelfProfileResponse,
@@ -21,8 +25,7 @@ from backend.v2.interfaces.parent.views import (
 from backend.v2.shared.auth.claims import AuthClaims
 from backend.v2.shared.http import require_persona
 
-#: Firebase ``sign_in_provider`` for Sign in with Apple.
-APPLE_SIGN_IN_PROVIDER = "apple.com"
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["parent.profile"])
 
@@ -39,13 +42,26 @@ async def get_profile(
     profile = await use_cases.get_parent_profile(claims.user_id)  # type: ignore[operator]
     if profile is None:
         raise HTTPException(status_code=404, detail="Profile not found")
-    if claims.sign_in_provider == APPLE_SIGN_IN_PROVIDER and not profile.get("email_confirmed"):
+    if _apple_vouches_for_profile_email(claims, profile):
         # Sign in with Apple vouches for the email (App Review Guideline 4), so
         # an Apple account registered before that was recorded is confirmed on
         # its next profile read instead of being asked "is this your email?".
-        # The provider comes from the verified token, never from the client.
-        profile = await use_cases.confirm_parent_email(claims.user_id) or profile  # type: ignore[operator]
+        # Provider and email come from the verified token, never from the client.
+        try:
+            profile = await use_cases.confirm_parent_email(claims.user_id) or profile  # type: ignore[operator]
+        except Exception:
+            # A read must not 500 on this opportunistic write; the parent can
+            # still confirm by hand, and the next read retries.
+            logger.warning("apple email auto-confirm failed for %s", claims.user_id, exc_info=True)
     return ParentSelfProfileResponse(**profile)
+
+
+def _apple_vouches_for_profile_email(claims: AuthClaims, profile: dict[str, Any]) -> bool:
+    if claims.sign_in_provider != APPLE_SIGN_IN_PROVIDER or profile.get("email_confirmed"):
+        return False
+    token_email = (claims.token_email or "").strip().casefold()
+    stored_email = str(profile.get("email") or "").strip().casefold()
+    return claims.token_email_verified and bool(token_email) and token_email == stored_email
 
 
 @router.patch(
