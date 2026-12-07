@@ -43,7 +43,7 @@ class AcademyDirectoryRepo(Protocol):
     ) -> list[dict[str, Any]]:
         """Listed, published, active academies ordered by slug, slug >
         ``after_slug``, at most ``limit``. ``name_pattern`` is an already
-        escaped regex matched case-insensitively against the name."""
+        escaped regex matched case-insensitively against the name or slug."""
         ...
 
 

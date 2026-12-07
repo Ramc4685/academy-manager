@@ -87,7 +87,7 @@ A request returning **404** means "the route does not exist for you," regardless
 | View audit logs | Yes | No | No |
 | Trigger waiver re-acknowledgement | Yes | No | No |
 | Export academy data | Yes | No | No |
-| List or unlist the academy in the cross-academy directory (`directory_listed` on `PATCH /admin/academy/public-page`) | Owner only: an admin who changes it gets 403 (the other public-page switches stay admin) | No (404) | No (404) |
+| List or unlist the academy in the cross-academy directory (`directory_listed` on `PATCH /admin/academy/public-page`) | Owner only: an admin who sends it gets 403 (the other public-page switches stay admin) | No (404) | No (404) |
 
 ## Implementation Rules
 
@@ -137,7 +137,7 @@ Health notes are served only by their own routes, sent `Cache-Control: no-store`
 | Action | Access implemented | Negative cases | Test file |
 |---|:---:|:---:|---|
 | Read the directory | ✅ anonymous, any host | ✅ unlisted, unpublished and suspended academies never appear; same body on two tenants' hosts and an unknown host; a bearer token is ignored | `backend/v2/tests/interface/test_public_directory_routes.py` |
-| List or unlist the academy | ✅ owner | ✅ admin 403 on change, admin may resend the unchanged value | `backend/v2/tests/interface/test_admin_public_page_settings_routes.py` |
+| List or unlist the academy | ✅ owner | ✅ admin 403 whenever the key is sent | `backend/v2/tests/interface/test_admin_public_page_settings_routes.py` |
 
 ### Wave 1B, 2, 3 — Not yet started
 

@@ -42,6 +42,6 @@ class MongoAcademyDirectoryRepository:
             # shortcut: unanchored regex scans the listed rows; fine while the
             # directory is small, add a normalised-name index if it grows.
             regex = {"$regex": name_pattern, "$options": "i"}
-            query["$or"] = [{"display_name": regex}, {"name": regex}]
+            query["$or"] = [{"display_name": regex}, {"name": regex}, {"slug": regex}]
         cursor = self._collection.find(query, _PROJECTION).sort("slug", 1).limit(limit)
         return [doc async for doc in cursor]

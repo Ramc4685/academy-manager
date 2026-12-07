@@ -14,8 +14,8 @@
   change (Lane B5). Also carries the landing-page content: hero photo,
   about text, highlights, gallery (consent stamped server-side), coach
   profiles (coaches of this academy only) and FAQs. ``directory_listed``
-  (the cross-academy directory) is owner-only: an admin who changes it
-  gets a 403.
+  (the cross-academy directory) is owner-only: an admin who sends it gets
+  a 403.
 
 All ``require_persona("admin")``: none moves money. Tenant from the request's
 tenant scope, never from the body; another academy's program or class is a
@@ -448,10 +448,10 @@ async def update_public_page_settings(
     # ``null`` only clears the privacy link: a switch or the price period sent
     # as null fails the use case's own validation (422), never "reset".
     changes = _changes(body)
+    # Owner whenever sent (the panel sends only changed keys); comparing with
+    # the stored value first would race an owner's concurrent save.
     if "directory_listed" in changes:
-        current = await services.get_public_page_settings.execute(claims.academy_id)
-        if changes["directory_listed"] != current.directory_listed:
-            ensure_owner_for_directory_listing(claims)
+        ensure_owner_for_directory_listing(claims)
     settings = await services.update_public_page_settings.execute(
         claims.academy_id, changes, actor_id=claims.user_id
     )

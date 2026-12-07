@@ -385,11 +385,12 @@ def test_admin_cannot_change_the_directory_listing(db: Any) -> None:
     assert _stored(db, ACADEMY) is None
 
 
-def test_admin_may_resend_the_unchanged_directory_listing(db: Any) -> None:
+def test_admin_sending_the_directory_listing_at_all_is_403(db: Any) -> None:
     with _client(db, roles=("admin",)) as client:
-        res = client.patch(URL, json={"directory_listed": False, "show_price": False})
-    assert res.status_code == 200, res.text
-    assert res.json()["show_price"] is False
+        refused = client.patch(URL, json={"directory_listed": False, "show_price": False})
+        saved = client.patch(URL, json={"show_price": False})
+    assert refused.status_code == 403, refused.text
+    assert saved.status_code == 200, saved.text
 
 
 def test_directory_listing_must_be_a_real_boolean(db: Any) -> None:
