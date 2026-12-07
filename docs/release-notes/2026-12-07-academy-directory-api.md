@@ -1,6 +1,6 @@
 # academy-directory-api
 
-PR: TBD
+PR: #1261
 
 ## What changed
 A new anonymous endpoint, `GET /api/v2/public/directory?q=&limit=&cursor=`,
