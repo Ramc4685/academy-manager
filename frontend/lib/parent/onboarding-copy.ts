@@ -84,3 +84,13 @@ export function waiverPerChildNote(childFirstName: string): string {
   const child = childFirstName.trim() || "this child";
   return `Each child needs their own signed waiver, so this one is for ${child}. Your name is already filled in.`;
 }
+
+/**
+ * Sign in with Apple (App Review Guideline 4): the parent step shows the name
+ * Apple supplied instead of asking for it, and says nothing is missing when
+ * the parent chose not to share one.
+ */
+export function appleNameSummary(profile: { first_name: string; last_name: string }): string {
+  const name = `${profile.first_name} ${profile.last_name}`.replace(/\s+/g, " ").trim();
+  return name ? `Signed in with Apple as ${name}.` : "Signed in with Apple.";
+}

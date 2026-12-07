@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  appleDisplayName,
   canUseNativeSignIn,
+  isAppleAccount,
   nativePlatform,
   shouldOfferAppleSignIn,
   shouldOfferGoogleSignIn,
@@ -100,5 +102,26 @@ describe("toFirebaseCredential", () => {
     expect(() => toFirebaseCredential("apple", { credential: null })).toThrow(
       /Apple sign-in did not return a token/
     );
+  });
+});
+
+describe("Sign in with Apple name and account (App Review Guideline 4)", () => {
+  it("reads the name Apple returns on first authorization", () => {
+    expect(appleDisplayName({ user: { displayName: "  Jane   Appleseed " } })).toBe("Jane Appleseed");
+  });
+
+  it("returns null when Apple sent no name (returning user or name withheld)", () => {
+    expect(appleDisplayName({})).toBeNull();
+    expect(appleDisplayName({ user: null })).toBeNull();
+    expect(appleDisplayName({ user: { displayName: null } })).toBeNull();
+    expect(appleDisplayName({ user: { displayName: "   " } })).toBeNull();
+  });
+
+  it("recognises an Apple-linked Firebase account", () => {
+    expect(isAppleAccount({ providerData: [{ providerId: "apple.com" }] })).toBe(true);
+    expect(isAppleAccount({ providerData: [{ providerId: "google.com" }] })).toBe(false);
+    expect(isAppleAccount({ providerData: [{ providerId: "password" }] })).toBe(false);
+    expect(isAppleAccount(null)).toBe(false);
+    expect(isAppleAccount(undefined)).toBe(false);
   });
 });

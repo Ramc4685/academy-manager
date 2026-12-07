@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  appleNameSummary,
   classLevelNote,
   classTitleLevel,
   dateOfBirthError,
@@ -70,5 +71,17 @@ describe("waiverPerChildNote (Wave A follow-up)", () => {
       "Each child needs their own signed waiver, so this one is for Mateo. Your name is already filled in.",
     );
     expect(waiverPerChildNote("  ")).toContain("for this child.");
+  });
+});
+
+describe("appleNameSummary (App Review Guideline 4)", () => {
+  it("shows the name Apple supplied instead of asking for it", () => {
+    expect(appleNameSummary({ first_name: "Jane", last_name: "Appleseed" })).toBe(
+      "Signed in with Apple as Jane Appleseed.",
+    );
+  });
+
+  it("asks for nothing when the parent withheld their name", () => {
+    expect(appleNameSummary({ first_name: "", last_name: " " })).toBe("Signed in with Apple.");
   });
 });

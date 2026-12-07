@@ -33593,6 +33593,24 @@
         "title": "RegisterDeviceRequest",
         "type": "object"
       },
+      "RegisterParentRequest": {
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          }
+        },
+        "title": "RegisterParentRequest",
+        "type": "object"
+      },
       "RegisterParentResponse": {
         "properties": {
           "academy_id": {
@@ -64511,6 +64529,23 @@
     "/api/v2/register/parent": {
       "post": {
         "operationId": "register_parent_api_v2_register_parent_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RegisterParentRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -64521,6 +64556,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Register Parent",

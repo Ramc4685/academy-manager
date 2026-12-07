@@ -20587,6 +20587,11 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** RegisterParentRequest */
+        RegisterParentRequest: {
+            /** Display Name */
+            display_name?: string | null;
+        };
         /** RegisterParentResponse */
         RegisterParentResponse: {
             /** Academy Id */
@@ -39263,7 +39268,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RegisterParentRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -39272,6 +39281,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegisterParentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

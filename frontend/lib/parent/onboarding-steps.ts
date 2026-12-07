@@ -31,12 +31,23 @@ export function nextStep(app: OrderFields, step: OnboardingStep): OnboardingStep
 
 const filled = (value: string | null | undefined) => Boolean(value && value.trim());
 
-function stepDone(step: OnboardingStep, app: OnboardingApplication): boolean {
+export interface StepOptions {
+  /**
+   * Sign in with Apple: Apple supplied the name or the parent withheld it, so
+   * it is never required (App Review Guideline 4). Only the phone is.
+   */
+  parentNameOptional?: boolean;
+}
+
+function stepDone(step: OnboardingStep, app: OnboardingApplication, opts: StepOptions): boolean {
   const p = app.parent_profile;
   const c = app.child_profile;
   switch (step) {
     case "parent":
-      return filled(p.first_name) && filled(p.last_name) && filled(p.phone);
+      return (
+        (opts.parentNameOptional || (filled(p.first_name) && filled(p.last_name))) &&
+        filled(p.phone)
+      );
     case "child":
       return (
         filled(c.first_name) &&
@@ -54,18 +65,25 @@ function stepDone(step: OnboardingStep, app: OnboardingApplication): boolean {
   }
 }
 
-export function firstIncompleteStep(app: OnboardingApplication): OnboardingStep {
+export function firstIncompleteStep(
+  app: OnboardingApplication,
+  opts: StepOptions = {},
+): OnboardingStep {
   const order = onboardingOrder(app);
-  return order.find((step) => !stepDone(step, app)) ?? "review";
+  return order.find((step) => !stepDone(step, app, opts)) ?? "review";
 }
 
 /**
  * The step to open: the one in the URL when every step before it is done
  * (a reload stays put), otherwise the first step still to fill in.
  */
-export function resumeStep(app: OnboardingApplication, requested: string | null): OnboardingStep {
+export function resumeStep(
+  app: OnboardingApplication,
+  requested: string | null,
+  opts: StepOptions = {},
+): OnboardingStep {
   const order = onboardingOrder(app);
-  const first = firstIncompleteStep(app);
+  const first = firstIncompleteStep(app, opts);
   const wanted = order.find((step) => step === requested);
   if (!wanted) return first;
   return order.indexOf(wanted) <= order.indexOf(first) ? wanted : first;

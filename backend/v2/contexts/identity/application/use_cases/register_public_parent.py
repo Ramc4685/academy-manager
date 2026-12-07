@@ -30,6 +30,16 @@ Single-tenant fallback (``saas_mode=False``)
 
 Fixes #81 (parent registration wrote ``default-academy`` regardless of
 the resolved tenant in SaaS mode).
+
+Sign in with Apple (App Review Guideline 4)
+-------------------------------------------
+Apple hands the parent's name to the app only on the FIRST authorization, and
+never puts it in the ID token, so the client forwards it as
+``display_name_hint``. The token's own ``name`` claim still wins when present.
+A parent who withheld their name is never blocked: the account keeps the email
+fallback (or a real name it already has) and the name stays editable later.
+Apple vouches for the email (private relay addresses included), so an Apple
+registration also counts as a confirmed email.
 """
 
 from __future__ import annotations
@@ -54,6 +64,28 @@ from backend.v2.shared.events import DomainEvent, Outbox
 from backend.v2.shared.ids import new_ulid
 
 log = logging.getLogger(__name__)
+
+#: Firebase ``sign_in_provider`` for Sign in with Apple.
+APPLE_PROVIDER = "apple.com"
+
+#: Upper bound for a client-forwarded name; longer input is truncated.
+MAX_DISPLAY_NAME_HINT = 120
+
+
+def clean_display_name_hint(value: object) -> str:
+    """A client-forwarded name, whitespace-collapsed and bounded; "" if unusable."""
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split())[:MAX_DISPLAY_NAME_HINT].strip()
+
+
+def _sign_in_provider(token_claims: dict[str, object]) -> str | None:
+    firebase_claims = token_claims.get("firebase")
+    if isinstance(firebase_claims, dict):
+        provider = firebase_claims.get("sign_in_provider")
+        if isinstance(provider, str):
+            return provider
+    return None
 
 
 class WelcomeEmailRequestedPayload(BaseModel):
@@ -90,7 +122,13 @@ class RegisterPublicParent:
         self._default_academy_id = default_academy_id
         self._saas_mode = saas_mode
 
-    async def execute(self, id_token: str, *, academy_id: str | None = None) -> User:
+    async def execute(
+        self,
+        id_token: str,
+        *,
+        academy_id: str | None = None,
+        display_name_hint: str | None = None,
+    ) -> User:
         try:
             token_claims = await self._verifier.verify(id_token)
         except Exception as exc:
@@ -105,9 +143,13 @@ class RegisterPublicParent:
         if not isinstance(uid, str) or not uid:
             raise InvalidToken("token missing uid")
 
-        display_name = token_claims.get("name")
-        if not isinstance(display_name, str) or not display_name.strip():
-            display_name = email
+        token_name = token_claims.get("name")
+        provided_name = (
+            token_name.strip()
+            if isinstance(token_name, str) and token_name.strip()
+            else clean_display_name_hint(display_name_hint)
+        )
+        is_apple = _sign_in_provider(token_claims) == APPLE_PROVIDER
 
         # Tenant resolution. The route is the source of truth for the
         # resolved tenant; we only fall back to default_academy_id in
@@ -124,11 +166,14 @@ class RegisterPublicParent:
         if existing is not None and not existing.is_active:
             raise UserInactive(f"user {existing.user_id} disabled")
 
+        display_name = provided_name or _known_name(existing) or email
+
         user = await self._users.ensure_parent_user(
             email=email,
-            display_name=display_name.strip(),
+            display_name=display_name,
             firebase_uid=uid,
             academy_id=target_academy_id,
+            email_confirmed=is_apple,
         )
 
         if self._memberships is not None:
@@ -182,3 +227,15 @@ class RegisterPublicParent:
                 )
 
         return user
+
+
+def _known_name(existing: User | None) -> str:
+    """A real name the account already has; the email fallback does not count.
+
+    A returning Apple parent no longer receives their name from Apple, so
+    re-registering must not overwrite a name captured earlier with the email.
+    """
+    if existing is None:
+        return ""
+    name = (existing.display_name or "").strip()
+    return "" if name.lower() == str(existing.email).lower() else name

@@ -102,8 +102,8 @@ export default function RegisterPage({ academyName, logoUrl, brandColor }: Acade
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
-  async function finishParentRegistration() {
-    await registerPublicParent();
+  async function finishParentRegistration(displayName?: string | null) {
+    await registerPublicParent({ displayName });
     router.push("/parent/onboarding");
   }
 
@@ -142,8 +142,9 @@ export default function RegisterPage({ academyName, logoUrl, brandColor }: Acade
     setNotice(null);
     setPendingVerificationUser(null);
     try {
-      await signInWithApple();
-      await finishParentRegistration();
+      // Apple's name rides along so onboarding never asks for it (Guideline 4).
+      const { displayName } = await signInWithApple();
+      await finishParentRegistration(displayName);
     } catch (err) {
       if (redirectToLoginOnGoogleConflict(err)) return;
       setError(toAuthErrorMessage(err, "Apple registration failed."));
