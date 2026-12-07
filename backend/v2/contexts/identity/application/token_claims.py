@@ -29,9 +29,10 @@ def require_verified_email(token_claims: dict[str, object]) -> None:
     moment such a provider (email-link, a new social IdP, a misissued token) is
     enabled. Verification is a property of the claim, not of the provider.
 
-    Google — the only external provider enabled today — always sets
-    ``email_verified: true``, and the password path already verifies via the
-    reset link, so this rejects nothing that works today.
+    The external providers enabled today, Google and Sign in with Apple, set
+    ``email_verified: true`` (Apple also for private relay addresses), and the
+    password path already verifies via the reset link, so this rejects nothing
+    that works today.
 
     A missing claim counts as unverified: every real Firebase ID token carries
     it, so its absence is a malformed or hand-rolled token, not a pass.

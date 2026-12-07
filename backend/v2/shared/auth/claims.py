@@ -69,6 +69,10 @@ class AuthClaims(BaseModel, frozen=True):
     # The ID token's ``auth_time``: when the person last actually signed in, not
     # when the token was refreshed. Sensitive actions (account deletion) check it.
     signed_in_at: datetime | None = None
+    # The verified ID token's ``firebase.sign_in_provider`` (password,
+    # google.com, apple.com...). Informational only, never an authorization
+    # input; lets a route treat Apple's vouched-for email as confirmed.
+    sign_in_provider: str | None = None
 
     def has_role(self, role: Role) -> bool:
         """Check an **academy-scoped** role for the current `academy_id`.

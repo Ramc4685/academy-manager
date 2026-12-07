@@ -35,9 +35,10 @@ Sign in with Apple (App Review Guideline 4)
 -------------------------------------------
 Apple hands the parent's name to the app only on the FIRST authorization, and
 never puts it in the ID token, so the client forwards it as
-``display_name_hint``. The token's own ``name`` claim still wins when present.
-A parent who withheld their name is never blocked: the account keeps the email
-fallback (or a real name it already has) and the name stays editable later.
+``display_name_hint`` (accepted for Apple tokens only). Both the hint and the
+token ``name`` claim are cleaned, and for Apple they only fill a blank name,
+never overwrite a real one. A parent who withheld their name is never blocked:
+the account keeps the email fallback and the name stays editable later.
 Apple vouches for the email (private relay addresses included), so an Apple
 registration also counts as a confirmed email.
 """
@@ -45,6 +46,7 @@ registration also counts as a confirmed email.
 from __future__ import annotations
 
 import logging
+import unicodedata
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -72,11 +74,26 @@ APPLE_PROVIDER = "apple.com"
 MAX_DISPLAY_NAME_HINT = 120
 
 
+#: Unicode control (Cc) and format (Cf) characters: NUL, ESC, zero-width
+#: joiners, bidi overrides. None belong in a name a staff screen renders.
+_DROPPED_CATEGORIES = frozenset({"Cc", "Cf"})
+
+
 def clean_display_name_hint(value: object) -> str:
-    """A client-forwarded name, whitespace-collapsed and bounded; "" if unusable."""
+    """A client-influenced name, cleaned and bounded; "" if unusable.
+
+    Used for the forwarded hint AND the token's ``name`` claim: a client can
+    set the latter with Firebase ``updateProfile``. Whitespace becomes single
+    spaces, control/format characters are dropped, length is capped.
+    """
     if not isinstance(value, str):
         return ""
-    return " ".join(value.split())[:MAX_DISPLAY_NAME_HINT].strip()
+    visible = "".join(
+        " " if ch.isspace() else ch
+        for ch in value
+        if ch.isspace() or unicodedata.category(ch) not in _DROPPED_CATEGORIES
+    )
+    return " ".join(visible.split())[:MAX_DISPLAY_NAME_HINT].strip()
 
 
 def _sign_in_provider(token_claims: dict[str, object]) -> str | None:
@@ -143,13 +160,10 @@ class RegisterPublicParent:
         if not isinstance(uid, str) or not uid:
             raise InvalidToken("token missing uid")
 
-        token_name = token_claims.get("name")
-        provided_name = (
-            token_name.strip()
-            if isinstance(token_name, str) and token_name.strip()
-            else clean_display_name_hint(display_name_hint)
-        )
+        token_name = clean_display_name_hint(token_claims.get("name"))
         is_apple = _sign_in_provider(token_claims) == APPLE_PROVIDER
+        # The forwarded hint exists only for Sign in with Apple.
+        hint = clean_display_name_hint(display_name_hint) if is_apple else ""
 
         # Tenant resolution. The route is the source of truth for the
         # resolved tenant; we only fall back to default_academy_id in
@@ -166,7 +180,15 @@ class RegisterPublicParent:
         if existing is not None and not existing.is_active:
             raise UserInactive(f"user {existing.user_id} disabled")
 
-        display_name = provided_name or _known_name(existing) or email
+        known = _known_name(existing)
+        if is_apple:
+            # Apple's name reaches us only via the client (the hint, or a
+            # ``name`` claim the client set with updateProfile), so it may
+            # fill a blank name but never overwrite a real one (staff-entered
+            # or captured earlier).
+            display_name = known or token_name or hint or email
+        else:
+            display_name = token_name or known or email
 
         user = await self._users.ensure_parent_user(
             email=email,

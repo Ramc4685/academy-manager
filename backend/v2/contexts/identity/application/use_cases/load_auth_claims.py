@@ -144,6 +144,7 @@ class LoadAuthClaims:
             roles=membership.roles,
             platform_roles=platform_role_names,
             signed_in_at=_signed_in_at(token_claims),
+            sign_in_provider=_sign_in_provider(token_claims),
         )
 
     async def _record_login(

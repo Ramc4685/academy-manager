@@ -56,6 +56,7 @@ class _FakeUseCases:
 
     def __init__(self) -> None:
         self.update_child_calls: list[tuple[str, str, Any]] = []
+        self.confirm_calls: list[str] = []
 
     async def get_parent_profile(self, parent_id: str) -> dict[str, Any] | None:
         return _profile_payload()
@@ -64,6 +65,7 @@ class _FakeUseCases:
         return _profile_payload(phone=request.phone)
 
     async def confirm_parent_email(self, parent_id: str) -> dict[str, Any] | None:
+        self.confirm_calls.append(parent_id)
         payload = _profile_payload()
         payload["email_confirmed"] = True
         return payload
@@ -77,12 +79,13 @@ class _FakeUseCases:
         return _profile_payload()
 
 
-def _parent_claims(user_id: str = "parent-1") -> AuthClaims:
+def _parent_claims(user_id: str = "parent-1", provider: str | None = None) -> AuthClaims:
     return AuthClaims(
         user_id=user_id,
         email=f"{user_id}@example.com",
         academy_id="acad",
         roles=("parent",),
+        sign_in_provider=provider,
     )
 
 
@@ -182,3 +185,27 @@ def test_patch_child_rejects_future_date_of_birth(client: TestClient) -> None:
     )
 
     assert response.status_code == 422
+
+
+def test_get_profile_confirms_email_for_verified_apple_session(use_cases: _FakeUseCases) -> None:
+    """Sign in with Apple vouches for the email (App Review Guideline 4): an
+    older Apple account is confirmed on read, from the verified token only."""
+    app = _build_app(_parent_claims(provider="apple.com"), use_cases)
+    with TestClient(app) as c:
+        response = c.get("/api/v2/parent/profile")
+
+    assert response.status_code == 200
+    assert response.json()["email_confirmed"] is True
+    assert use_cases.confirm_calls == ["parent-1"]
+
+
+@pytest.mark.parametrize("provider", [None, "password", "google.com"])
+def test_get_profile_does_not_confirm_email_for_other_providers(
+    use_cases: _FakeUseCases, provider: str | None
+) -> None:
+    app = _build_app(_parent_claims(provider=provider), use_cases)
+    with TestClient(app) as c:
+        response = c.get("/api/v2/parent/profile")
+
+    assert response.json()["email_confirmed"] is False
+    assert use_cases.confirm_calls == []

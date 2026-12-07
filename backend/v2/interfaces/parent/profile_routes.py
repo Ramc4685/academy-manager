@@ -21,6 +21,9 @@ from backend.v2.interfaces.parent.views import (
 from backend.v2.shared.auth.claims import AuthClaims
 from backend.v2.shared.http import require_persona
 
+#: Firebase ``sign_in_provider`` for Sign in with Apple.
+APPLE_SIGN_IN_PROVIDER = "apple.com"
+
 router = APIRouter(tags=["parent.profile"])
 
 
@@ -36,6 +39,12 @@ async def get_profile(
     profile = await use_cases.get_parent_profile(claims.user_id)  # type: ignore[operator]
     if profile is None:
         raise HTTPException(status_code=404, detail="Profile not found")
+    if claims.sign_in_provider == APPLE_SIGN_IN_PROVIDER and not profile.get("email_confirmed"):
+        # Sign in with Apple vouches for the email (App Review Guideline 4), so
+        # an Apple account registered before that was recorded is confirmed on
+        # its next profile read instead of being asked "is this your email?".
+        # The provider comes from the verified token, never from the client.
+        profile = await use_cases.confirm_parent_email(claims.user_id) or profile  # type: ignore[operator]
     return ParentSelfProfileResponse(**profile)
 
 

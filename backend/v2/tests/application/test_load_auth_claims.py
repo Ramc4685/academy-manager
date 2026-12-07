@@ -474,3 +474,20 @@ async def test_claims_carry_the_tokens_sign_in_time() -> None:
 
     claims = await _build().execute("fake-token", resolved_academy_id="academy-court")
     assert claims.signed_in_at is None
+
+
+@pytest.mark.asyncio
+async def test_claims_carry_the_verified_tokens_sign_in_provider() -> None:
+    """Informational only: lets the parent profile treat Apple's email as confirmed."""
+    uc = _build(
+        token_claims={
+            "email": "coach@example.com",
+            "email_verified": True,
+            "firebase": {"sign_in_provider": "apple.com"},
+        }
+    )
+    claims = await uc.execute("fake-token", resolved_academy_id="academy-court")
+    assert claims.sign_in_provider == "apple.com"
+
+    claims = await _build().execute("fake-token", resolved_academy_id="academy-court")
+    assert claims.sign_in_provider is None

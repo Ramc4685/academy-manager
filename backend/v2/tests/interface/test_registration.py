@@ -135,3 +135,15 @@ def test_public_parent_registration_accepts_empty_body_without_hint() -> None:
         )
     assert response.status_code == 200
     assert fake.received_display_name_hint is None
+
+
+def test_public_parent_registration_accepts_request_with_no_body() -> None:
+    """Older app builds post no body at all; that must keep working."""
+    app, fake = _app(saas_mode=False)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v2/register/parent",
+            headers={"Authorization": "Bearer firebase-token"},
+        )
+    assert response.status_code == 200
+    assert fake.received_display_name_hint is None
