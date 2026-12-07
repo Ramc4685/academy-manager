@@ -22,7 +22,12 @@ const SEARCH_DEBOUNCE_MS = 250;
 const AUTO_OPEN_DELAY_MS = 1500;
 
 function storage(): Storage | undefined {
-  return typeof window === "undefined" ? undefined : window.localStorage;
+  try {
+    return typeof window === "undefined" ? undefined : window.localStorage;
+  } catch {
+    // Blocked storage throws on access; the hub then just forgets choices.
+    return undefined;
+  }
 }
 
 function useDebounced<T>(value: T, delay: number): T {
@@ -93,10 +98,10 @@ export function AcademyHub() {
     setLast(null);
   }
 
-  function open(host: string, name: string) {
+  function open(host: string, name: string, autoOpen = rememberChoice) {
     const target = academyLoginUrl(host, directoryHosts);
     if (!target) return;
-    writeLastAcademy(storage(), { host, name, autoOpen: rememberChoice });
+    writeLastAcademy(storage(), { host, name, autoOpen });
     window.location.assign(target);
   }
 
@@ -134,7 +139,7 @@ export function AcademyHub() {
           <div className="mt-2 flex items-center gap-3">
             <button
               type="button"
-              onClick={() => open(last.host, last.name)}
+              onClick={() => open(last.host, last.name, last.autoOpen)}
               className="flex min-h-touch min-w-0 flex-1 items-center gap-3 rounded-md text-left"
             >
               <AcademyMark name={last.name} size={40} />

@@ -105,6 +105,25 @@ test.describe("academy hub", () => {
     await expect(page.getByTestId("hub-auto-open")).toHaveCount(0);
   });
 
+  test("reopening the last academy keeps auto-open off", async ({ page, baseURL }) => {
+    // 204 keeps the page on the hub, so storage can be read without a cross-origin hop.
+    await page.route(/^https:\/\/[a-z0-9-]+\.courtmastr\.com\//, (route) => route.fulfill({ status: 204 }));
+    await page.addInitScript(
+      ([key]) =>
+        window.localStorage.setItem(
+          key,
+          JSON.stringify({ host: "blno-academy.courtmastr.com", name: "BLNO Academy", autoOpen: false }),
+        ),
+      [LAST_KEY],
+    );
+    await page.goto(hubUrl(baseURL));
+    const navigation = page.waitForRequest(BLNO_LOGIN);
+    await page.getByTestId("hub-last-academy").getByRole("button", { name: "BLNO Academy" }).click();
+    await navigation;
+    const saved = await page.evaluate((key) => window.localStorage.getItem(key), LAST_KEY);
+    expect(JSON.parse(saved ?? "{}")).toMatchObject({ autoOpen: false });
+  });
+
   test("a tampered saved academy is ignored", async ({ page, baseURL }) => {
     await page.addInitScript(
       ([key]) =>
