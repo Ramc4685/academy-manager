@@ -72,7 +72,7 @@ describe("isCourtmastrSubdomain", () => {
 describe("academyLoginUrl", () => {
   it("builds the tenant login URL", () => {
     expect(academyLoginUrl("blno-academy.courtmastr.com")).toBe(
-      "https://blno-academy.courtmastr.com/login",
+      "https://blno-academy.courtmastr.com/login?from=hub",
     );
   });
 

@@ -10,7 +10,7 @@
 import { test, expect } from "../fixtures/mock-api";
 import type { Page } from "@playwright/test";
 
-const BLNO_LOGIN = "https://blno-academy.courtmastr.com/login";
+const BLNO_LOGIN = "https://blno-academy.courtmastr.com/login?from=hub";
 const LAST_KEY = "cm.hub.lastAcademy";
 
 function hubUrl(baseURL: string | undefined, query = ""): string {
@@ -144,7 +144,7 @@ test.describe("academy hub", () => {
     await page.goto(hubUrl(baseURL));
     await expect(page.getByTestId("hub-demo-link")).toHaveAttribute(
       "href",
-      "https://demo-academy.courtmastr.com/login",
+      "https://demo-academy.courtmastr.com/login?from=hub",
     );
   });
 
@@ -152,6 +152,11 @@ test.describe("academy hub", () => {
     const response = await page.goto("/app");
     expect(response?.status()).toBe(404);
   });
+});
+
+test("a hub forward skips the login form for a signed-in visitor", async ({ page }) => {
+  await page.goto("/login?from=hub");
+  await expect(page).not.toHaveURL(/\/login/);
 });
 
 test.describe("switch academy links", () => {

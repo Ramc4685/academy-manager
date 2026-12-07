@@ -27,7 +27,7 @@ import { postLoginHandOff } from "@/lib/auth/persona-route-guard";
 import { BrandLockup } from "@/components/marketing/brand-lockup";
 import { isNativeApp } from "@/lib/use-native-app";
 import { SwitchAcademyLink } from "@/components/academy-hub/switch-academy-link";
-import { DEMO_ACADEMY_HOST } from "@/lib/academy-hub/targets";
+import { DEMO_ACADEMY_HOST, FROM_HUB_PARAM, FROM_HUB_VALUE } from "@/lib/academy-hub/targets";
 
 // Self-hosted: a CSS gradient, not a hotlinked third-party image, so the
 // hero never breaks when the CSP moves from Report-Only to enforced.
@@ -70,7 +70,9 @@ function LoginPageContent({ academyName, logoUrl, brandColor }: AcademyBrandProp
     // link rides along so post-login can land them on the page they asked for
     // instead of their persona home.
     let unsubscribeBounce: (() => void) | undefined;
-    if (searchParams.get("returnTo")) {
+    // The academy hub's forward (`?from=hub`) gets the same bounce, so a
+    // returning app user lands home instead of on the form.
+    if (searchParams.get("returnTo") || searchParams.get(FROM_HUB_PARAM) === FROM_HUB_VALUE) {
       unsubscribeBounce = onAuthChange((user) => {
         if (!cancelled && user) {
           router.replace(handOff);
@@ -364,9 +366,7 @@ function LoginPageContent({ academyName, logoUrl, brandColor }: AcademyBrandProp
               </p>
             )}
 
-            <p className="mt-3 text-center text-sm">
-              <SwitchAcademyLink className="font-medium text-blue-600 transition hover:underline" />
-            </p>
+            <SwitchAcademyLink className="mt-3 block text-center text-sm font-medium text-blue-600 transition hover:underline" />
           </div>
         </section>
       </div>

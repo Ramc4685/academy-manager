@@ -16,7 +16,19 @@ export const ACADEMY_HUB_URL =
   process.env.NEXT_PUBLIC_ACADEMY_HUB_URL ?? `https://academy.${PRODUCT_DOMAIN}/app`;
 
 /** The hub with auto-forward off: the "Switch academy" links land here. */
-export const ACADEMY_HUB_SWITCH_URL = `${ACADEMY_HUB_URL}?switch=1`;
+export const ACADEMY_HUB_SWITCH_URL = (() => {
+  const url = new URL(ACADEMY_HUB_URL);
+  url.searchParams.set("switch", "1");
+  return url.toString();
+})();
+
+/**
+ * Query flag the hub adds to an academy's login URL. Login treats it like
+ * `returnTo`: a visitor still signed in on that academy goes straight on to
+ * /post-login instead of seeing the form again.
+ */
+export const FROM_HUB_PARAM = "from";
+export const FROM_HUB_VALUE = "hub";
 
 export const DEMO_ACADEMY_HOST = `demo-academy.${PRODUCT_DOMAIN}`;
 
@@ -56,9 +68,12 @@ export function safeAcademyUrl(raw: unknown, allowedHosts: readonly string[] = [
   return allowed || isCourtmastrSubdomain(host) ? url : null;
 }
 
-/** The academy's sign-in page, or null when the host is not an allowed target. */
+/** The academy's sign-in page (hub-flagged), or null when the host is not an allowed target. */
 export function academyLoginUrl(host: string, allowedHosts: readonly string[] = []): string | null {
-  return safeAcademyUrl(`https://${host}/login`, allowedHosts)?.toString() ?? null;
+  const url = safeAcademyUrl(`https://${host}/login`, allowedHosts);
+  if (!url || url.pathname !== "/login") return null;
+  url.searchParams.set(FROM_HUB_PARAM, FROM_HUB_VALUE);
+  return url.toString();
 }
 
 // ---- Last-chosen academy (hub localStorage) ----
