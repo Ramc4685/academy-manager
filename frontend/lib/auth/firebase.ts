@@ -230,17 +230,22 @@ export async function signInWithApple(): Promise<AppleSignInResult> {
       // Losing the profile write must not lose the sign-in.
     }
   }
-  return { user, displayName: displayName ?? user.displayName?.trim() ?? null };
+  return { user, displayName: displayName ?? (user.displayName?.trim() || null) };
 }
 
 /**
  * Whether the signed-in account uses Sign in with Apple, for screens that
  * would otherwise require a name or email (App Review Guideline 4).
+ *
+ * Waits for Firebase to restore its user first: on a cold app open the API can
+ * authenticate through the BFF cookie before `currentUser` is set.
  */
-export function currentUserIsAppleAccount(): boolean {
+export async function currentUserIsAppleAccount(): Promise<boolean> {
   if (typeof window === "undefined" || E2E_BYPASS) return false;
   try {
-    return isAppleAccount(auth().currentUser);
+    const firebaseAuth = auth();
+    await firebaseAuth.authStateReady();
+    return isAppleAccount(firebaseAuth.currentUser);
   } catch {
     return false;
   }

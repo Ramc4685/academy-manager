@@ -154,8 +154,7 @@ export default function OnboardingStepperPage() {
         // S02: "Finish registration" links here with the application to resume.
         const params = new URLSearchParams(window.location.search);
         let fresh = await startOnboarding(params.get("application"));
-        // The authenticated call above means the Firebase session is restored.
-        const isApple = currentUserIsAppleAccount();
+        const isApple = await currentUserIsAppleAccount();
         setAppleAccount(isApple);
         const first = resumeStep(fresh, params.get("step"), { parentNameOptional: isApple });
         // The details step is the only place a stored ?ref= code is attached;

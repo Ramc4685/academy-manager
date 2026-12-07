@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   signInWithCredential: vi.fn(),
   updateProfile: vi.fn(),
   nativeSignIn: vi.fn(),
+  auth: { currentUser: null as unknown, authStateReady: vi.fn() },
 }));
 
 vi.mock("firebase/app", () => ({
@@ -13,7 +14,7 @@ vi.mock("firebase/app", () => ({
 
 vi.mock("firebase/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("firebase/auth")>()),
-  getAuth: () => ({}),
+  getAuth: () => mocks.auth,
   signInWithCredential: mocks.signInWithCredential,
   updateProfile: mocks.updateProfile,
 }));
@@ -23,7 +24,7 @@ vi.mock("@/lib/auth/native-sign-in", async (importOriginal) => ({
   nativeSignIn: mocks.nativeSignIn,
 }));
 
-import { signInWithApple } from "./firebase";
+import { currentUserIsAppleAccount, signInWithApple } from "./firebase";
 
 describe("signInWithApple (App Review Guideline 4)", () => {
   beforeEach(() => {
@@ -64,10 +65,47 @@ describe("signInWithApple (App Review Guideline 4)", () => {
     expect(result.displayName).toBe("Jane Appleseed");
   });
 
+  it("treats a blank stored name as no name", async () => {
+    mocks.nativeSignIn.mockResolvedValue({ credential: {}, displayName: null });
+    mocks.signInWithCredential.mockResolvedValue({ user: { displayName: "  " } });
+
+    expect((await signInWithApple()).displayName).toBeNull();
+  });
+
   it("returns no name when Apple sent none and none is stored", async () => {
     mocks.nativeSignIn.mockResolvedValue({ credential: {}, displayName: null });
     mocks.signInWithCredential.mockResolvedValue({ user: { displayName: null } });
 
     expect((await signInWithApple()).displayName).toBeNull();
+  });
+});
+
+describe("currentUserIsAppleAccount", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    mocks.auth.currentUser = null;
+  });
+
+  it("waits for Firebase to restore its user before checking the provider", async () => {
+    // Cold app open: the BFF cookie authenticated the API, Firebase is still restoring.
+    vi.stubGlobal("window", {});
+    mocks.auth.authStateReady.mockImplementation(async () => {
+      mocks.auth.currentUser = { providerData: [{ providerId: "apple.com" }] };
+    });
+
+    await expect(currentUserIsAppleAccount()).resolves.toBe(true);
+  });
+
+  it("is false for a non-Apple account", async () => {
+    vi.stubGlobal("window", {});
+    mocks.auth.authStateReady.mockImplementation(async () => {
+      mocks.auth.currentUser = { providerData: [{ providerId: "password" }] };
+    });
+
+    await expect(currentUserIsAppleAccount()).resolves.toBe(false);
+  });
+
+  it("is false during SSR", async () => {
+    await expect(currentUserIsAppleAccount()).resolves.toBe(false);
   });
 });
