@@ -10,6 +10,7 @@ import { useToast } from "@/components/ds/toast";
 import { ContactAcademyCard } from "@/components/parent/contact-academy-card";
 import { ChildWaiverStatus } from "@/components/parent/child-waiver-status";
 import { ReferralCard } from "@/components/parent/referral-card";
+import { SwitchAcademyLink } from "@/components/academy-hub/switch-academy-link";
 import { AppLockSetting } from "@/components/persona/app-lock-setting";
 import { DeleteAccountSection } from "@/components/persona/delete-account-section";
 import { queryKeys } from "@/lib/query/keys";
@@ -77,6 +78,7 @@ export default function ParentProfilePage() {
             <ChildCard key={child.student_id} child={child} />
           ))}
           <AppLockSetting />
+          <SwitchAcademyLink className="flex min-h-touch w-full items-center justify-center rounded-xl border border-rally-line bg-white px-4 text-sm font-semibold text-rally-ink hover:bg-rally-paper" />
           <DeleteAccountSection />
         </div>
       )}

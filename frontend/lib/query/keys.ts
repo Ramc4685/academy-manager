@@ -298,6 +298,9 @@ export const queryKeys = {
     schedule: () => ["student", "schedule"] as const,
     progress: () => ["student", "progress"] as const,
   },
+  hub: {
+    directory: (q: string) => ["hub", "directory", q] as const,
+  },
 } as const;
 
 type QueryKeyFactory = (...args: never[]) => readonly unknown[];
@@ -309,4 +312,5 @@ export type QueryKey =
   | QueryKeyFrom<(typeof queryKeys.owner)[keyof typeof queryKeys.owner]>
   | QueryKeyFrom<(typeof queryKeys.parent)[keyof typeof queryKeys.parent]>
   | QueryKeyFrom<(typeof queryKeys.platform)[keyof typeof queryKeys.platform]>
-  | QueryKeyFrom<(typeof queryKeys.student)[keyof typeof queryKeys.student]>;
+  | QueryKeyFrom<(typeof queryKeys.student)[keyof typeof queryKeys.student]>
+  | QueryKeyFrom<(typeof queryKeys.hub)[keyof typeof queryKeys.hub]>;

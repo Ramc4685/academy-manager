@@ -3735,6 +3735,55 @@
       ]
     },
     {
+      "route": "/app",
+      "role": "public",
+      "source": "frontend/app/app/page.tsx",
+      "workflows": [
+        "Search the academy directory",
+        "Open the chosen academy's sign-in",
+        "Open a pasted invite link"
+      ],
+      "controls": {
+        "buttons": [
+          "Academy row",
+          "Choose another academy",
+          "Forget",
+          "Show more",
+          "I have an invite link",
+          "Open invite",
+          "Explore the demo academy"
+        ],
+        "inputs": [
+          "Academy search",
+          "Invite link",
+          "Open automatically"
+        ],
+        "modals": []
+      },
+      "states": [
+        "loading",
+        "empty search",
+        "error",
+        "auto-opening",
+        "mobile",
+        "not found"
+      ],
+      "risk_edges": [
+        "Open redirect through an invite link or saved academy",
+        "Auto-open loop with no way to stay on the hub",
+        "Directory unavailable"
+      ],
+      "acceptance": [
+        "Only https academy hosts in the directory or under courtmastr.com are ever opened",
+        "Workflow evidence: \"Search the academy directory\" completes for the public route /app with real-user evidence and no framework or runtime errors.",
+        "Workflow evidence: \"Open the chosen academy's sign-in\" completes for the public route /app with real-user evidence and no framework or runtime errors.",
+        "Workflow evidence: \"Open a pasted invite link\" completes for the public route /app with real-user evidence and no framework or runtime errors.",
+        "Risk evidence: \"Open redirect through an invite link or saved academy\" has an explicit pass, fail, or blocked result with reproduction context in the real-user checklist.",
+        "Risk evidence: \"Auto-open loop with no way to stay on the hub\" has an explicit pass, fail, or blocked result with reproduction context in the real-user checklist.",
+        "Risk evidence: \"Directory unavailable\" has an explicit pass, fail, or blocked result with reproduction context in the real-user checklist."
+      ]
+    },
+    {
       "route": "/security",
       "role": "public",
       "source": "frontend/app/(marketing)/security/page.tsx",

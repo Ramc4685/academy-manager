@@ -14,6 +14,7 @@ describe("AcademyMark", () => {
     expect(html).toContain("<img");
     expect(html).toContain('src="https://cdn.example.com/logo.png"');
     expect(html).toContain('alt="Riverside Shuttle Club"');
+    expect(html).toContain('referrerPolicy="no-referrer"');
   });
 
   it("falls back to a monogram when there is no logo", () => {

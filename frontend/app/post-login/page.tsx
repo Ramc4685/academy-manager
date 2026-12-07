@@ -16,6 +16,8 @@ import {
 import { loginPathForError, shouldSelfRegister } from "@/lib/auth/login-error";
 import { registerPublicParent } from "@/lib/api/registration";
 import { isAuthRejection, withTransientRetry } from "@/lib/auth/me-failure";
+import { ACADEMY_HUB_URL } from "@/lib/academy-hub/targets";
+import { isNativeApp } from "@/lib/use-native-app";
 
 export default function PostLoginPage() {
   const router = useRouter();
@@ -28,7 +30,9 @@ export default function PostLoginPage() {
         if (!user) {
           clearBffIdentityCookie();
           clearPersonaHintCookie();
-          router.replace("/login");
+          // The app is not tied to one academy: signed out, it starts at the hub.
+          if (isNativeApp()) window.location.replace(ACADEMY_HUB_URL);
+          else router.replace("/login");
           return;
         }
 

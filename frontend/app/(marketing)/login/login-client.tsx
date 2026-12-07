@@ -26,8 +26,8 @@ import { clearPersonaHintCookie } from "@/lib/auth/persona-hint-cookie";
 import { postLoginHandOff } from "@/lib/auth/persona-route-guard";
 import { BrandLockup } from "@/components/marketing/brand-lockup";
 import { isNativeApp } from "@/lib/use-native-app";
-
-const DEMO_ACADEMY_HOST = "demo-academy.courtmastr.com";
+import { SwitchAcademyLink } from "@/components/academy-hub/switch-academy-link";
+import { DEMO_ACADEMY_HOST } from "@/lib/academy-hub/targets";
 
 // Self-hosted: a CSS gradient, not a hotlinked third-party image, so the
 // hero never breaks when the CSP moves from Report-Only to enforced.
@@ -363,6 +363,10 @@ function LoginPageContent({ academyName, logoUrl, brandColor }: AcademyBrandProp
                 </a>
               </p>
             )}
+
+            <p className="mt-3 text-center text-sm">
+              <SwitchAcademyLink className="font-medium text-blue-600 transition hover:underline" />
+            </p>
           </div>
         </section>
       </div>
