@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   appleNameSummary,
+  knownParentName,
+  reviewParentLabel,
   classLevelNote,
   classTitleLevel,
   dateOfBirthError,
@@ -83,5 +85,39 @@ describe("appleNameSummary (App Review Guideline 4)", () => {
 
   it("asks for nothing when the parent withheld their name", () => {
     expect(appleNameSummary({ first_name: "", last_name: " " })).toBe("Signed in with Apple.");
+  });
+});
+
+describe("knownParentName (waiver signer prefill)", () => {
+  const blank = { first_name: "", last_name: "" };
+
+  it("prefers the application's parent name", () => {
+    expect(knownParentName({ first_name: "Jane", last_name: "Appleseed" }, { display_name: "X" })).toBe(
+      "Jane Appleseed",
+    );
+  });
+
+  it("falls back to a real account name", () => {
+    expect(knownParentName(blank, { display_name: "Jane Appleseed", email: "a@privaterelay.appleid.com" })).toBe(
+      "Jane Appleseed",
+    );
+  });
+
+  it("ignores the email fallback name", () => {
+    expect(
+      knownParentName(blank, { display_name: "a@privaterelay.appleid.com", email: "A@privaterelay.appleid.com" }),
+    ).toBe("");
+    expect(knownParentName(blank, null)).toBe("");
+  });
+});
+
+describe("reviewParentLabel", () => {
+  it("shows the name", () => {
+    expect(reviewParentLabel({ first_name: "Jane", last_name: "Appleseed" }, true)).toBe("Jane Appleseed");
+  });
+
+  it("never shows a blank for an Apple parent without a name", () => {
+    expect(reviewParentLabel({ first_name: "", last_name: "" }, true)).toBe("Signed in with Apple");
+    expect(reviewParentLabel({ first_name: "", last_name: "" }, false)).toBe("");
   });
 });

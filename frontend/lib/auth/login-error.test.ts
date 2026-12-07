@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { loginErrorMessage, loginPathForError, shouldSelfRegister } from "./login-error";
+import {
+  loginErrorMessage,
+  loginPathForError,
+  selfRegisterDisplayName,
+  shouldSelfRegister,
+} from "./login-error";
 
 function apiError(
   status: number,
@@ -68,12 +73,22 @@ describe("shouldSelfRegister", () => {
     expect(shouldSelfRegister(notFound, passwordUser(false))).toBe(false);
   });
 
-  it("never registers a Google or Apple sign-in with an unknown email", () => {
-    for (const providerId of ["google.com", "apple.com"]) {
-      expect(shouldSelfRegister(notFound, { emailVerified: true, providerData: [{ providerId }] })).toBe(
-        false,
-      );
-    }
+  it("never registers a Google sign-in with an unknown email", () => {
+    expect(
+      shouldSelfRegister(notFound, { emailVerified: true, providerData: [{ providerId: "google.com" }] }),
+    ).toBe(false);
+  });
+
+  it("registers a verified Sign in with Apple user (App Review Guideline 4)", () => {
+    expect(
+      shouldSelfRegister(notFound, { emailVerified: true, providerData: [{ providerId: "apple.com" }] }),
+    ).toBe(true);
+  });
+
+  it("never registers an unverified Apple email", () => {
+    expect(
+      shouldSelfRegister(notFound, { emailVerified: false, providerData: [{ providerId: "apple.com" }] }),
+    ).toBe(false);
   });
 
   it("leaves other failures (e.g. no membership here) to the login page", () => {
@@ -82,5 +97,23 @@ describe("shouldSelfRegister", () => {
     });
     expect(shouldSelfRegister(noMembership, passwordUser(true))).toBe(false);
     expect(shouldSelfRegister(new Error("Failed to fetch"), passwordUser(true))).toBe(false);
+  });
+});
+
+describe("selfRegisterDisplayName", () => {
+  it("forwards the Apple-supplied name kept on the Firebase profile", () => {
+    expect(
+      selfRegisterDisplayName({ displayName: " Jane Appleseed ", providerData: [{ providerId: "apple.com" }] }),
+    ).toBe("Jane Appleseed");
+  });
+
+  it("sends nothing for an Apple user who withheld their name", () => {
+    expect(selfRegisterDisplayName({ displayName: null, providerData: [{ providerId: "apple.com" }] })).toBeNull();
+  });
+
+  it("sends nothing for other providers", () => {
+    expect(
+      selfRegisterDisplayName({ displayName: "Pat", providerData: [{ providerId: "password" }] }),
+    ).toBeNull();
   });
 });

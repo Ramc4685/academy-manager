@@ -10,6 +10,8 @@
 
 import type { ApiError } from "@/lib/api/client";
 
+const SELF_REGISTER_PROVIDERS = new Set(["password", "apple.com"]);
+
 /** Build the /login path for a failed auth check, carrying the reason code. */
 export function loginPathForError(err: unknown): string {
   const reason = loginErrorCode(err);
@@ -27,14 +29,31 @@ export function shouldSelfRegister(
   err: unknown,
   user: { emailVerified: boolean; providerData: ReadonlyArray<{ providerId: string }> },
 ): boolean {
-  // Email+password sign-ups only. A Google/Apple sign-in with an unknown email
-  // is usually a rostered parent on the wrong account; registering it would
-  // create a phantom family, so it keeps the "no account" error.
+  // Email+password and Sign in with Apple. A Google sign-in with an unknown
+  // email is usually a rostered parent on the wrong account; registering it
+  // would create a phantom family, so it keeps the "no account" error.
+  // Apple is the exception App Review requires: Sign in with Apple must create
+  // the account without asking for anything else (Guideline 4), and its email
+  // is usually a private relay no roster could hold anyway.
   return (
     user.emailVerified &&
-    user.providerData.some((p) => p.providerId === "password") &&
+    user.providerData.some((p) => SELF_REGISTER_PROVIDERS.has(p.providerId)) &&
     loginErrorCode(err) === "Identity.UserNotFound"
   );
+}
+
+/**
+ * The name to forward when self-registering: Sign in with Apple puts the name
+ * Apple shared on the Firebase profile (see signInWithApple), never in the ID
+ * token. Other providers send nothing and the backend reads the token.
+ */
+export function selfRegisterDisplayName(user: {
+  displayName?: string | null;
+  providerData: ReadonlyArray<{ providerId: string }>;
+}): string | null {
+  if (!user.providerData.some((p) => p.providerId === "apple.com")) return null;
+  const name = user.displayName?.trim();
+  return name ? name : null;
 }
 
 function loginErrorCode(err: unknown): string | null {

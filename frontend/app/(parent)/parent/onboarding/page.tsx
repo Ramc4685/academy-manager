@@ -54,6 +54,8 @@ import {
 import { currentUserIsAppleAccount } from "@/lib/auth/firebase";
 import {
   appleNameSummary,
+  knownParentName,
+  reviewParentLabel,
   classLevelNote,
   dateOfBirthError,
   localIsoDate,
@@ -334,12 +336,11 @@ export default function OnboardingStepperPage() {
             // class; otherwise the request is exactly what it always was.
             sessionId={app.waiver_class_first ? app.selected_session_id : null}
             birthDate={app.child_profile?.date_of_birth ?? null}
-            // S21: a family adding another child gets their signer name back.
-            defaultSignerName={
-              existingChildren.length > 0
-                ? `${app.parent_profile.first_name} ${app.parent_profile.last_name}`.trim()
-                : ""
-            }
+            // S21: the signer name is prefilled whenever we know it (still
+            // editable; signing stays an explicit tap). Sign in with Apple
+            // parents must not retype a name Apple gave us (Guideline 4).
+            defaultSignerName={knownParentName(app.parent_profile, profileQuery.data)}
+            returningFamily={existingChildren.length > 0}
             childFirstName={app.child_profile.first_name}
             saving={saving}
             onAccept={async (signerName, initials) => {
@@ -377,6 +378,7 @@ export default function OnboardingStepperPage() {
             onCheckout={() => void goToCheckout()}
             onBack={() => setStep("parent")}
             saving={saving}
+            appleAccount={appleAccount}
           />
         )}
       </div>
@@ -799,12 +801,15 @@ function WaiverStep({
   onContinue,
   saving,
   defaultSignerName,
+  returningFamily,
   childFirstName,
 }: {
   accepted: boolean;
   sessionId: string | null;
   birthDate: string | null;
   defaultSignerName: string;
+  /** S21: a family adding another child sees the per-child waiver note. */
+  returningFamily: boolean;
   childFirstName: string;
   onAccept: (signerName: string, initials: Record<string, Record<string, string>>) => void;
   onContinue: () => void;
@@ -881,7 +886,7 @@ function WaiverStep({
   return (
     <div className="space-y-4">
       <StepHeading>{several ? "Waivers" : "Waiver"}</StepHeading>
-      {defaultSignerName && !accepted ? (
+      {returningFamily && !accepted ? (
         <p className="text-sm" style={{ color: "var(--rally-muted)" }} data-testid="onboarding-waiver-per-child">
           {waiverPerChildNote(childFirstName)}
         </p>
@@ -1060,8 +1065,10 @@ function ReviewStep({
   onCheckout,
   onBack,
   saving,
+  appleAccount,
 }: {
   app: OnboardingApplication;
+  appleAccount: boolean;
   selectedSession?: ParentAvailableSession;
   academyTimezone: string | null;
   quote?: EnrollmentQuote;
@@ -1077,7 +1084,7 @@ function ReviewStep({
         className="space-y-1 rounded-2xl border p-4 text-sm"
         style={{ borderColor: "var(--rally-line)", background: "white", color: "var(--rally-ink)" }}
       >
-        <li>Parent or guardian: {app.parent_profile.first_name} {app.parent_profile.last_name}</li>
+        <li>Parent or guardian: {reviewParentLabel(app.parent_profile, appleAccount)}</li>
         <li>Child: {app.child_profile.first_name} {app.child_profile.last_name} ({skillLevelLabel(app.child_profile.skill_level)})</li>
         <li>
           Session:{" "}
