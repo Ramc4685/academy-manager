@@ -2,7 +2,7 @@
 
 **Status:** Authoritative. Referenced by [ADR-0005](adr/0005-clean-architecture-lite-monolith.md) and all `interfaces/<persona>/` routes.
 **Ticket:** P0-07
-**Last reviewed:** 2026-05-16
+**Last reviewed:** 2026-12-07
 
 This matrix defines what each persona can do. **Every BFF route in `backend/v2/interfaces/<persona>/` asserts the relevant cell.** A persona that touches an action outside its column returns **404 Not Found** — never 403 — so the route's existence is not leaked.
 
@@ -87,6 +87,7 @@ A request returning **404** means "the route does not exist for you," regardless
 | View audit logs | Yes | No | No |
 | Trigger waiver re-acknowledgement | Yes | No | No |
 | Export academy data | Yes | No | No |
+| List or unlist the academy in the cross-academy directory (`directory_listed` on `PATCH /admin/academy/public-page`) | Owner only: an admin who changes it gets 403 (the other public-page switches stay admin) | No (404) | No (404) |
 
 ## Implementation Rules
 
@@ -128,6 +129,15 @@ This section is updated per wave as routes ship.
 | Admin Today and its health marker (`GET /admin/today`, `GET /admin/today/roster-health`) | Admin only (own academy) | ✅ coach, parent, front desk, other academy | `backend/v2/tests/interface/test_admin_today.py` |
 
 Health notes are served only by their own routes, sent `Cache-Control: no-store`, excluded from the service worker cache (`frontend/app/sw.test.ts`) and the query persister (`frontend/lib/query/persistence.test.ts`), and never ride on the cached coach Today, sessions or plan payloads (schema test in the same file). They never go into lists, exports, digests, push, emails or AI input.
+
+### Academy directory (academy picker, 2026-12-07)
+
+`GET /api/v2/public/directory?q=&limit=&cursor=` is anonymous and **tenant-independent**: the one public route with no tenant at all. `TenancyMiddleware` passes this exact path through without resolving, checking or exposing a tenant (`TENANT_INDEPENDENT_PATHS` in `shared/auth/middleware.py`), so it answers the same on the product host `academy.courtmastr.com` (also a verified BLNO alias), on a suspended academy's host and on an unknown host. It reads only the platform `academies` collection (`MongoAcademyDirectoryRepository`, deliberately not tenant-scoped) and lists only rows with `public_page.directory_listed`, `public_page.published` and `status == "active"`. Each item is the allow-listed `PublicDirectoryEntryDto` (`slug`, `name`, `logo_url`, `sport`, `city`, `host`): never an id, contact detail, status or setting, enforced by `tests/structural/test_public_page_dto_no_leak.py`. `q` is escaped (`re.escape`) and capped at 64 characters before it reaches a `$regex`; `limit` is 1 to 50; the cursor is an opaque base64url slug compared as a plain string. Rate limited at 60 per client IP per minute. New academies are hidden by default (`directory_listed` false); only an owner can list one.
+
+| Action | Access implemented | Negative cases | Test file |
+|---|:---:|:---:|---|
+| Read the directory | ✅ anonymous, any host | ✅ unlisted, unpublished and suspended academies never appear; same body on two tenants' hosts and an unknown host; a bearer token is ignored | `backend/v2/tests/interface/test_public_directory_routes.py` |
+| List or unlist the academy | ✅ owner | ✅ admin 403 on change, admin may resend the unchanged value | `backend/v2/tests/interface/test_admin_public_page_settings_routes.py` |
 
 ### Wave 1B, 2, 3 — Not yet started
 

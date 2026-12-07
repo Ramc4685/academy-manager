@@ -4615,6 +4615,8 @@ export interface AdminPublicPageSettingsView {
   seats_left_threshold: number;
   /** L9: families may book a trial date themselves. Optional for older fixtures. */
   self_book_trials?: boolean;
+  /** Listed in the CourtMastr app's academy directory. Owner only to change. */
+  directory_listed?: boolean;
   /** L9: website guests per class date (1 to 5). */
   trial_guest_cap?: number;
   /** `https://<host>/` of the academy's own domain; null when none is on record. Read-only. */

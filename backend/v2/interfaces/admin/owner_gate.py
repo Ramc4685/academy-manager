@@ -409,6 +409,22 @@ def ensure_owner_for_currency_change(claims: AuthClaims) -> None:
         raise HTTPException(status_code=403, detail=CURRENCY_CHANGE_FORBIDDEN)
 
 
+DIRECTORY_LISTING_FORBIDDEN: Final[str] = (
+    "Only the academy owner can list the academy in the CourtMastr directory."
+)
+
+
+def ensure_owner_for_directory_listing(claims: AuthClaims) -> None:
+    """Only an owner may list (or unlist) the academy in the cross-academy
+    directory: it publishes the academy's name and logo to strangers outside
+    its own host. Called only when the request changes the stored value.
+    Same 403 contract as :func:`ensure_owner_for_price_change`.
+    """
+
+    if "owner" not in claims.roles:
+        raise HTTPException(status_code=403, detail=DIRECTORY_LISTING_FORBIDDEN)
+
+
 def ensure_owner_for_payment_instructions(claims: AuthClaims) -> None:
     """Only an owner may change the offline-payment instructions shown to parents.
 

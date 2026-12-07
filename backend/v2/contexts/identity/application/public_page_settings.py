@@ -355,7 +355,7 @@ class UpdatePublicPageSettings:
             )
 
 
-_BOOL_KEYS = ("published", "show_price", "show_availability", "trials_open")
+_BOOL_KEYS = ("published", "directory_listed", "show_price", "show_availability", "trials_open")
 
 
 def _reject_coerced_booleans(fields: Mapping[str, Any]) -> None:

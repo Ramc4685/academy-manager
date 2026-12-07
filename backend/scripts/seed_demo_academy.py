@@ -905,6 +905,8 @@ async def seed(
                 "display_name": NAME,
                 "timezone": TZ,
                 "status": "active",
+                # Listed in the academy directory (owner decision 2026-12-07).
+                "public_page.directory_listed": True,
                 "contact_email": PERSONAS["owner"][0],
                 "updated_at": now,
             }

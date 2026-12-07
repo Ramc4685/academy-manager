@@ -42,6 +42,12 @@ log = logging.getLogger(__name__)
 #: The anonymous public page persona (``interfaces/public``).
 _PUBLIC_PAGE_PREFIX = "/api/v2/public/"
 
+#: Anonymous paths that must answer the same on every host, so no tenant is
+#: resolved, checked or exposed for them (ADR-0007 still holds: they read no
+#: tenant-owned data). ``academy.courtmastr.com`` is both the product host and
+#: a BLNO alias, so resolving here would wrongly tie the directory to BLNO.
+TENANT_INDEPENDENT_PATHS: frozenset[str] = frozenset({"/api/v2/public/directory"})
+
 
 def _public_not_found() -> JSONResponse:
     """Same body and status as the public route's own unknown-host answer."""
@@ -151,6 +157,13 @@ class TenancyMiddleware(BaseHTTPMiddleware):
         self._primary_academy_id = settings.primary_academy_id
 
     async def dispatch(self, request: Request, call_next: Any) -> Response:
+        if request.url.path in TENANT_INDEPENDENT_PATHS:
+            request.state.resolved_academy_id = None
+            request.state.auth_error_code = None
+            request.state.tenant_origins = ()
+            passthrough: Response = await call_next(request)
+            return passthrough
+
         # --- 1. Resolve tenant from the request (never from the user) -----
         resolved_academy_id: str | None = None
         if self._resolve_tenant is not None:
