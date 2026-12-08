@@ -1104,6 +1104,8 @@ class MongoUserRepository:
             for key, value in set_doc.items()
             if key != "updated_at" and before.get(key) != value
         ]
+        if clear_confirmation:
+            changed.append("email_confirmed_at")
         doc = await self.collection.find_one_and_update(
             {"academy_id": academy_id, **self._id_filter(user_id)},
             {

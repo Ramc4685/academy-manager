@@ -716,6 +716,20 @@ async def test_staff_email_change_clears_the_old_confirmation(real_db, monkeypat
 
 
 @pytest.mark.asyncio
+async def test_cleared_confirmation_is_named_in_the_edit_audit(real_db, monkeypatch) -> None:
+    monkeypatch.setattr(user_repo_module, "get_firebase_admin_adapter", _RecordingFirebase)
+    await _seed_confirmed_parent(real_db)
+    repo = MongoUserRepository(real_db, default_academy_id="academy-b")
+
+    await _edit_email(repo, "corrected@example.com")
+
+    audit = await real_db["audit_logs"].find_one({"action": "user.edited"})
+    assert audit is not None
+    assert "email_confirmed_at" in audit["changed_keys"]
+    assert audit["after"]["email_confirmed_at"] is None
+
+
+@pytest.mark.asyncio
 async def test_resubmitting_the_same_email_keeps_the_confirmation(real_db, monkeypatch) -> None:
     monkeypatch.setattr(user_repo_module, "get_firebase_admin_adapter", _RecordingFirebase)
     confirmed_at = await _seed_confirmed_parent(real_db)
