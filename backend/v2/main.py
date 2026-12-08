@@ -114,6 +114,9 @@ from backend.v2.contexts.billing.infrastructure.mongo_billing_settings_repo impo
 from backend.v2.contexts.billing.infrastructure.mongo_connected_account_repo import (
     MongoConnectedAccountRepository,
 )
+from backend.v2.contexts.billing.infrastructure.mongo_dunning_state_repo import (
+    MongoDunningStateRepository,
+)
 from backend.v2.contexts.communications.application.ports import ResolvedRecipient
 from backend.v2.contexts.communications.application.use_cases.get_email_preferences import (
     GetEmailPreferences,
@@ -1868,6 +1871,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                     run_recorder=MongoBillingReconciliationRunRepository(db),
                     academy_id=academy_id,
                     connected_accounts=MongoConnectedAccountRepository(db),
+                    settling_debits=MongoDunningStateRepository(db),
                 ).execute(limit=100)
             totals["academy_count"] += 1
             totals["scanned"] += int(result.get("scanned") or 0)

@@ -5,12 +5,17 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
-from backend.v2.contexts.billing.application.ports import LedgerRepository, StripeGateway
+from backend.v2.contexts.billing.application.ports import (
+    LedgerRepository,
+    StripeGateway,
+    StripeResourceNotFound,
+)
 from backend.v2.contexts.billing.application.use_cases.checkout_allocation import (
     allocate_checkout_payment_across_invoices,
 )
 from backend.v2.contexts.billing.domain.ledger import LedgerInvoice, LedgerPayment
 from backend.v2.shared.ids import new_ulid
+from backend.v2.shared.observability.ops_alerts import capture_message
 from backend.v2.shared.tenancy import tenant_scope
 
 # ACH debits typically settle within Stripe's standard ~4 business day window.
@@ -20,9 +25,32 @@ from backend.v2.shared.tenancy import tenant_scope
 # healthy in-flight count forever.
 ACH_PROCESSING_STALE_AFTER = timedelta(days=5)
 
+# A ladder parked this long on a settling debit has Stripe asked directly about
+# that debit (C2): a failure webhook that never arrived would otherwise freeze the
+# ladder for good. Stripe reports an ACH outcome within ~4 business days, so a
+# debit still settling past ACH_PROCESSING_STALE_AFTER is alerted on as well.
+SETTLING_DEBIT_CHECK_AFTER = timedelta(days=3)
+#: Stripe lookups per academy per run for that check, so a backlog cannot
+#: exhaust the API rate limit; the oldest parks go first.
+SETTLING_DEBIT_CHECK_LIMIT = 20
+#: A parked ladder's debits are looked up at most this often, not every run.
+SETTLING_DEBIT_RECHECK_EVERY = timedelta(days=1)
+
 
 class BillingReconciliationRunRepository(Protocol):
     async def record_run(self, **kwargs: Any) -> None: ...
+
+
+class SettlingDebitSource(Protocol):
+    """Structural subset of the dunning store this use case needs (C2)."""
+
+    async def list_stale_settling_debits(
+        self, *, parked_before: datetime, limit: int, checked_before: datetime | None = None
+    ) -> list[dict[str, Any]]: ...
+
+    async def mark_settling_checked(
+        self, *, invoice_id: str, now: datetime, alerted_pis: list[str] | None = None
+    ) -> None: ...
 
 
 class ConnectedAccountRepositoryPort(Protocol):
@@ -42,6 +70,7 @@ class ReconcileStripePaymentIntents:
         run_recorder: BillingReconciliationRunRepository | None,
         academy_id: str,
         connected_accounts: ConnectedAccountRepositoryPort | None = None,
+        settling_debits: SettlingDebitSource | None = None,
         clock=lambda: datetime.now(UTC),
     ) -> None:
         self._stripe = stripe
@@ -49,6 +78,7 @@ class ReconcileStripePaymentIntents:
         self._run_recorder = run_recorder
         self._academy_id = academy_id
         self._connected_accounts = connected_accounts
+        self._settling_debits = settling_debits
         self._now = clock
 
     async def execute(self, *, limit: int = 100) -> dict[str, Any]:
@@ -100,6 +130,8 @@ class ReconcileStripePaymentIntents:
                 except Exception as exc:
                     counts["failed"] += 1
                     counts["errors"].append(str(exc))
+            if self._settling_debits is not None:
+                await self._check_stale_settling_debits(counts)
         if counts["scanned"] == 0:
             counts["notes"].append(
                 "Stripe returned no app-owned PaymentIntents. Checkout payments created before "
@@ -141,6 +173,140 @@ class ReconcileStripePaymentIntents:
                     payment_intents.append({**pi, _ON_ACCOUNT_KEY: stripe_account_id})
 
         return payment_intents
+
+    async def _check_stale_settling_debits(self, counts: dict[str, Any]) -> None:
+        """Ask Stripe about each debit a ladder has waited on too long (C2).
+
+        A failed one gets the failed attempt row its webhook would have written,
+        under the same key, so a late webhook converges on it and the ladder's
+        next claim records the failure and moves on (retry or dunned). Nothing is
+        charged here. One still settling (or succeeded, with the payment missing)
+        past ACH_PROCESSING_STALE_AFTER is listed and alerted for a person.
+        """
+        assert self._settling_debits is not None
+        now = self._now()
+        try:
+            rows = await self._settling_debits.list_stale_settling_debits(
+                parked_before=now - SETTLING_DEBIT_CHECK_AFTER,
+                limit=SETTLING_DEBIT_CHECK_LIMIT,
+                checked_before=now - SETTLING_DEBIT_RECHECK_EVERY,
+            )
+            accounts = await self._stripe_accounts() if rows else []
+        except Exception as exc:
+            counts["failed"] += 1
+            counts["errors"].append(f"settling debit check failed: {exc}")
+            return
+        listed = {entry["payment_intent_id"] for entry in counts["stale_ach_processing"]}
+        # invoice_id -> PaymentIntents alerted on this run; only invoices whose
+        # every lookup succeeded are stamped as checked.
+        checked: dict[str, list[str]] = {}
+        lookup_failed: set[str] = set()
+        for row in rows:
+            invoice_id = str(row.get("invoice_id") or "")
+            pi_id = str(row.get("stripe_payment_intent_id") or "")
+            try:
+                payment_intent = await self._retrieve_payment_intent(pi_id, accounts)
+                status = str((payment_intent or {}).get("status") or "")
+                if status in {"requires_payment_method", "canceled"}:
+                    await self._record_settling_failure(row, payment_intent or {})
+                    counts["repaired"] += 1
+                    checked.setdefault(invoice_id, [])
+                    continue
+            except Exception as exc:
+                counts["failed"] += 1
+                counts["errors"].append(f"settling debit {pi_id} lookup failed: {exc}")
+                lookup_failed.add(invoice_id)
+                continue
+            checked.setdefault(invoice_id, [])
+            created_at = row.get("created_at")
+            if isinstance(created_at, datetime) and created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=UTC)
+            if (
+                not isinstance(created_at, datetime)
+                or now - created_at < ACH_PROCESSING_STALE_AFTER
+                or pi_id in listed
+            ):
+                continue
+            listed.add(pi_id)
+            counts["stale_ach_processing"].append(
+                {
+                    "payment_intent_id": pi_id,
+                    "created_at": created_at,
+                    "age_days": (now - created_at).days,
+                    "invoice_id": invoice_id,
+                    "stripe_status": status or "not_found",
+                }
+            )
+            if row.get("settling_alerted"):
+                continue
+            # No day count in the text, so Sentry groups repeats as one issue.
+            capture_message(
+                f"Autopay ladder stuck on a settling debit: invoice={invoice_id} "
+                f"pi={pi_id} stripe_status={status or 'not_found'}; reconcile by hand",
+                level="warning",
+            )
+            checked.setdefault(invoice_id, []).append(pi_id)
+        for invoice_id, alerted_pis in checked.items():
+            if invoice_id in lookup_failed:
+                continue
+            try:
+                await self._settling_debits.mark_settling_checked(
+                    invoice_id=invoice_id, now=now, alerted_pis=alerted_pis
+                )
+            except Exception as exc:
+                counts["errors"].append(f"settling debit {invoice_id} stamp failed: {exc}")
+
+    async def _stripe_accounts(self) -> list[str | None]:
+        """Accounts a PaymentIntent may live on: the academy's connected account
+        (direct charges) first, then the platform."""
+        if self._connected_accounts is None:
+            return [None]
+        account = await self._connected_accounts.get_for_academy()
+        stripe_account_id = getattr(account, "stripe_account_id", None)
+        return [stripe_account_id, None] if stripe_account_id else [None]
+
+    async def _retrieve_payment_intent(
+        self, pi_id: str, accounts: list[str | None]
+    ) -> dict[str, Any] | None:
+        for account in accounts:
+            kwargs = {"stripe_account": account} if account else {}
+            try:
+                return await self._stripe.retrieve_payment_intent(pi_id, **kwargs)
+            except StripeResourceNotFound:
+                continue
+        return None
+
+    async def _record_settling_failure(
+        self, row: dict[str, Any], payment_intent: dict[str, Any]
+    ) -> None:
+        """The failed attempt row, keyed exactly as the lost webhook keys it."""
+        invoice_id = str(row["invoice_id"])
+        pi_id = str(payment_intent.get("id") or row["stripe_payment_intent_id"])
+        last_error = payment_intent.get("last_payment_error") or {}
+        if not isinstance(last_error, dict):
+            last_error = {}
+        failure_code = str(
+            last_error.get("decline_code")
+            or last_error.get("code")
+            or ("payment_intent_canceled" if payment_intent.get("status") == "canceled" else "")
+            or "unknown"
+        )
+        pay_link = str(row.get("idempotency_key") or "").startswith("invoice-checkout-")
+        prefix = "invoice-checkout-failed" if pay_link else "autopay-failed"
+        await self._ledger.record_payment_attempt(
+            invoice_id=invoice_id,
+            parent_id=str(row.get("parent_id") or "unknown"),
+            amount_cents=int(row.get("amount_cents") or payment_intent.get("amount") or 0),
+            currency=str(row.get("currency") or payment_intent.get("currency") or "usd").lower(),
+            status="failed",
+            stripe_payment_intent_id=pi_id,
+            stripe_checkout_session_id=row.get("stripe_checkout_session_id") or None,
+            failure_code=failure_code,
+            failure_message=str(
+                last_error.get("message") or "Payment failed (found by reconciliation)"
+            ),
+            idempotency_key=f"{prefix}:{invoice_id}:{pi_id}",
+        )
 
     def _stale_ach_processing_entry(self, payment_intent: dict[str, Any]) -> dict[str, Any] | None:
         created_ts = payment_intent.get("created")

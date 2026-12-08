@@ -18,6 +18,7 @@ from backend.v2.contexts.billing.domain.dunning import (
     EXISTING_CHARGE_NEEDS_REVIEW,
     FIRST_ATTEMPT_LOCAL_HOUR,
     NO_SAVED_PAYMENT_METHOD,
+    REVIVABLE_SUPPRESSION_REASONS,
     STRIPE_UNAVAILABLE,
     TECHNICAL_FAILURE_CAPPED,
     TECHNICAL_PARK_CAP,
@@ -230,19 +231,20 @@ class MongoDunningStateRepository(TenantScopedRepository):
         if remaining <= 0:
             return 0
         invoice_ids = [str(doc["invoice_id"]) for doc in batch]
-        # A resolved ladder on an invoice that is owed again (money taken back
-        # after it settled) is re-armed, or it would block autopay for good.
-        existing = {
-            str(doc["invoice_id"])
-            async for doc in self.collection.find(
-                {
-                    "academy_id": academy_id,
-                    "invoice_id": {"$in": invoice_ids},
-                    "status": {"$ne": "resolved"},
-                },
-                {"invoice_id": 1},
-            )
-        }
+        # A finished ladder on an invoice that is owed again is re-armed, or it
+        # would block autopay for good (C1): resolved, or suppressed only because
+        # the invoice was paid or autopay was off when it last looked (a bank
+        # return or dispute reopened it; autopay resumed). Any other state stays.
+        existing: set[str] = set()
+        revivable: dict[str, dict[str, Any]] = {}
+        async for doc in self.collection.find(
+            {"academy_id": academy_id, "invoice_id": {"$in": invoice_ids}},
+            {"invoice_id": 1, "status": 1, "suppression_reason": 1, "rearm_count": 1},
+        ):
+            if _revivable(doc):
+                revivable[str(doc["invoice_id"])] = doc
+            else:
+                existing.add(str(doc["invoice_id"]))
         candidates = [
             doc
             for doc in batch
@@ -289,12 +291,10 @@ class MongoDunningStateRepository(TenantScopedRepository):
                 due_at=due_at,
                 now=now,
             )
-            rearmed = await self.collection.update_one(
-                {"academy_id": academy_id, "invoice_id": invoice_id, "status": "resolved"},
-                {"$set": _mongo_doc(state)},
-            )
-            if getattr(rearmed, "modified_count", 0):
-                created += 1
+            prior = revivable.get(invoice_id)
+            if prior is not None:
+                if await self._rearm(prior, state):
+                    created += 1
                 continue
             result = await self.collection.update_one(
                 {"academy_id": academy_id, "invoice_id": invoice_id},
@@ -304,6 +304,37 @@ class MongoDunningStateRepository(TenantScopedRepository):
             if getattr(result, "upserted_id", None) is not None:
                 created += 1
         return created
+
+    async def _rearm(self, prior: dict[str, Any], state: DunningState) -> bool:
+        """Re-arm one finished ladder as ``state``, once (C1).
+
+        Never while a charge on the invoice may still settle or already did: a
+        settling debit or pay link is answered by its webhook, and a latest
+        succeeded attempt means the money is in (the claim would only resolve it
+        again). The update is a compare-and-set on the prior status, reason and
+        re-arm count, so two ticks re-arm it once; the bumped count gives every
+        rung of the new ladder a PaymentIntent key no earlier rung used.
+        """
+        latest = await self._latest_payment_attempt(state.invoice_id)
+        if latest is not None and latest.get("status") in {"processing", "succeeded"}:
+            return False
+        if await self._unanswered_debit_rows(state.invoice_id):
+            # An older debit is still settling behind a newer failed row (a
+            # pay-link failure after an autopay ACH): a re-armed rung would
+            # charge again while that money may still arrive.
+            return False
+        count = int(prior.get("rearm_count") or 0)
+        result = await self.collection.update_one(
+            {
+                "academy_id": state.academy_id,
+                "invoice_id": state.invoice_id,
+                "status": prior.get("status"),
+                "suppression_reason": prior.get("suppression_reason"),
+                "rearm_count": {"$in": [0, None]} if count == 0 else count,
+            },
+            {"$set": _mongo_doc(state.model_copy(update={"rearm_count": count + 1}))},
+        )
+        return bool(getattr(result, "modified_count", 0))
 
     async def claim_next_due(
         self,
@@ -538,7 +569,13 @@ class MongoDunningStateRepository(TenantScopedRepository):
                 state.model_copy(update={"suppressed_at": now, "updated_at": now})
             )
             return None
-        if latest_status == "processing":
+        if latest_status == "processing" or (
+            latest_status == "failed"
+            and not parked_for_payment_processing
+            and await self._unanswered_debit_rows(state.invoice_id)
+        ):
+            # A newer failed row (a pay link) can hide an older debit that is
+            # still settling; park on that debit instead of charging again.
             parked = state.model_copy(update={"status": "processing"}).park(
                 reason="payment_processing",
                 now=now,
@@ -812,6 +849,60 @@ class MongoDunningStateRepository(TenantScopedRepository):
         )
         return doc is not None
 
+    async def list_stale_settling_debits(
+        self,
+        *,
+        parked_before: datetime,
+        limit: int,
+        checked_before: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """Unanswered debits that ladders parked on ``payment_processing`` since
+        before ``parked_before`` still wait on (C2), oldest park first, at most
+        ``limit`` rows. Reconciliation asks Stripe about each, so a failure whose
+        webhook was lost still moves the ladder on.
+
+        With ``checked_before``, a ladder whose debits were last checked after it
+        is skipped, so each parked ladder is looked up about once a day rather
+        than every run. Each row carries ``settling_alerted``: True when a person
+        was already alerted about that PaymentIntent."""
+        query: dict[str, Any] = {
+            "academy_id": current_academy_id(),
+            "status": "active",
+            "next_attempt_at": None,
+            "suppression_reason": "payment_processing",
+            "parked_since": {"$lte": parked_before},
+        }
+        if checked_before is not None:
+            query["$or"] = [
+                {"settling_checked_at": None},
+                {"settling_checked_at": {"$lte": checked_before}},
+            ]
+        rows: list[dict[str, Any]] = []
+        cursor = self.collection.find(query, {"invoice_id": 1, "settling_alerted_pis": 1}).sort(
+            [("parked_since", ASCENDING), ("invoice_id", ASCENDING)]
+        )
+        async for state_doc in cursor:
+            alerted = set(state_doc.get("settling_alerted_pis") or [])
+            for doc in await self._unanswered_debit_rows(str(state_doc["invoice_id"])) or []:
+                row = {k: v for k, v in doc.items() if k != "_id"}
+                row["settling_alerted"] = str(row.get("stripe_payment_intent_id") or "") in alerted
+                rows.append(row)
+                if len(rows) >= limit:
+                    return rows
+        return rows
+
+    async def mark_settling_checked(
+        self, *, invoice_id: str, now: datetime, alerted_pis: list[str] | None = None
+    ) -> None:
+        """Stamp the ladder's settling-debit check (and the PaymentIntents a person
+        was alerted about), so the next check waits a day and alerts once per PI."""
+        update: dict[str, Any] = {"$set": {"settling_checked_at": now}}
+        if alerted_pis:
+            update["$addToSet"] = {"settling_alerted_pis": {"$each": sorted(alerted_pis)}}
+        await self.collection.update_one(
+            {"academy_id": current_academy_id(), "invoice_id": invoice_id}, update
+        )
+
     async def suppress_for_invoice(self, *, invoice_id: str, reason: str, now: datetime) -> bool:
         """Stop the ladder for one invoice (voided / no longer collectable).
 
@@ -846,21 +937,68 @@ class MongoDunningStateRepository(TenantScopedRepository):
     async def _parked_debit_failure_code(
         self, invoice_id: str, *, latest: dict[str, Any]
     ) -> str | None:
-        """The failure code of the debit this rung parked on: the ``autopay-failed:``
-        row of the latest ``processing`` attempt's PaymentIntent (L1 review). None
-        while that debit has not failed."""
-        academy_id = current_academy_id()
-        processing = await self._db["payment_attempts"].find_one(
-            {"academy_id": academy_id, "invoice_id": invoice_id, "status": "processing"},
-            sort=[("created_at", -1), ("attempt_id", -1)],
-        )
-        pi_id = str((processing or {}).get("stripe_payment_intent_id") or "")
-        if not pi_id:
+        """The failure code a rung parked on a settling debit records, or None
+        while any debit on the invoice is still settling (L1 review, C2).
+
+        A debit is answered once a later row names its PaymentIntent: the
+        ``autopay-failed:`` row of an autopay debit, the ``invoice-checkout-failed:``
+        row of a pay link, a success or a return. While any is unanswered the rung
+        waits, so a pay link failing never hides an autopay debit still in flight.
+        Once all are answered, ``latest`` (the newest charge outcome, a failure)
+        is the answer: the rung records it and moves on, never debiting again here.
+        """
+        pending = await self._unanswered_debit_rows(invoice_id)
+        if pending is None:
             return str(latest.get("failure_code") or "unknown")
-        failed = await self._db["payment_attempts"].find_one(
-            {"academy_id": academy_id, "idempotency_key": f"autopay-failed:{invoice_id}:{pi_id}"}
-        )
-        return str(failed.get("failure_code") or "unknown") if failed else None
+        return None if pending else str(latest.get("failure_code") or "unknown")
+
+    async def _unanswered_debit_rows(self, invoice_id: str) -> list[dict[str, Any]] | None:
+        """The ``processing`` attempt rows whose PaymentIntent has no later outcome
+        row yet, newest first. None when no processing row carries a PaymentIntent."""
+        academy_id = current_academy_id()
+        processing = [
+            doc
+            async for doc in self._db["payment_attempts"].find(
+                {"academy_id": academy_id, "invoice_id": invoice_id, "status": "processing"},
+                sort=[("created_at", -1), ("attempt_id", -1)],
+            )
+            if doc.get("stripe_payment_intent_id")
+        ]
+        if not processing:
+            return None
+        pi_ids = sorted({str(doc["stripe_payment_intent_id"]) for doc in processing})
+        # The webhooks' failure keys name the PaymentIntent too, whatever the row holds.
+        failure_keys = {
+            f"{prefix}:{invoice_id}:{pi_id}": pi_id
+            for pi_id in pi_ids
+            for prefix in ("autopay-failed", "invoice-checkout-failed")
+        }
+        answered: set[str] = set()
+        async for doc in self._db["payment_attempts"].find(
+            exclude_non_charge_attempts(
+                {
+                    "academy_id": academy_id,
+                    "invoice_id": invoice_id,
+                    "$or": [
+                        {"stripe_payment_intent_id": {"$in": pi_ids}},
+                        {"idempotency_key": {"$in": sorted(failure_keys)}},
+                    ],
+                }
+            ),
+            {"stripe_payment_intent_id": 1, "status": 1, "idempotency_key": 1},
+        ):
+            if doc.get("status") == "processing":
+                continue
+            answered.add(str(doc.get("stripe_payment_intent_id") or ""))
+            answered.add(failure_keys.get(str(doc.get("idempotency_key") or ""), ""))
+        pending: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for doc in processing:
+            pi_id = str(doc["stripe_payment_intent_id"])
+            if pi_id not in answered and pi_id not in seen:
+                seen.add(pi_id)
+                pending.append(doc)
+        return pending
 
     async def _latest_payment_attempt(self, invoice_id: str) -> dict[str, Any] | None:
         """Latest CHARGE attempt row for this invoice, or None.
@@ -912,6 +1050,13 @@ def _mongo_doc(model: DunningState) -> dict[str, Any]:
     doc = model.model_dump(mode="python")
     doc["notification_attempts"] = list(model.notification_attempts)
     return doc
+
+
+def _revivable(doc: dict[str, Any]) -> bool:
+    status = doc.get("status")
+    return status == "resolved" or (
+        status == "suppressed" and doc.get("suppression_reason") in REVIVABLE_SUPPRESSION_REASONS
+    )
 
 
 def _invoice_chargeable(invoice_doc: dict[str, Any] | None) -> bool:

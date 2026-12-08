@@ -77,6 +77,13 @@ RETURN_CODES_NEEDING_MANUAL_REVIEW = frozenset({UNSUPPORTED_PARTIAL_RETURN, UNRE
 #: once and shown in the Payments buckets, never an ops-digest fault (owner 2026-11-15).
 NO_SAVED_PAYMENT_METHOD = "no_saved_payment_method"
 
+#: Suppressions that end only because the invoice was not chargeable, or autopay
+#: was off, when the ladder last looked. When the invoice is owed again (a bank
+#: return or dispute reopened it) or autopay is back on, the next prepare re-arms
+#: the ladder instead of leaving the invoice uncollected for good (C1). A voided
+#: invoice is never revived.
+REVIVABLE_SUPPRESSION_REASONS = frozenset({"invoice_not_chargeable", "autopay_not_active"})
+
 DunningStatus = Literal["active", "processing", "resolved", "dunned", "suppressed"]
 AutopayDisableStatus = Literal["pending", "succeeded", "failed", "not_required"]
 
@@ -118,6 +125,11 @@ class DunningState(BaseModel):
     #: settle claims and their one notice find each other by it.
     charge_group_id: str | None = None
     notification_attempts: tuple[int, ...] = ()
+    #: How many times a finished ladder was re-armed for this invoice (C1). It is
+    #: part of every rung's PaymentIntent key after the first arming, so a re-armed
+    #: rung 1 never replays the original rung 1 key (whose PaymentIntent was the
+    #: payment that got taken back). 0 keeps the keys every ladder always had.
+    rearm_count: int = Field(default=0, ge=0)
     last_notification_at: datetime | None = None
     terminal_at: datetime | None = None
     resolved_at: datetime | None = None
@@ -241,6 +253,13 @@ class DunningState(BaseModel):
                 "updated_at": now,
             }
         )
+
+
+def dunning_retry_scope(state: DunningState) -> str:
+    """The retry scope of the rung ``state`` is processing; part of its
+    PaymentIntent idempotency key, so it must never change for a given rung."""
+    scope = f"dunning-attempt:{state.processing_attempt_no}"
+    return f"{scope}:rearm:{state.rearm_count}" if state.rearm_count else scope
 
 
 def open_initial_dunning_state(

@@ -245,6 +245,7 @@ def compose_admin_billing_health(db: Any, stripe: StripeGateway) -> AdminBilling
             run_recorder=MongoBillingReconciliationRunRepository(db),
             academy_id=current_academy_id(),
             connected_accounts=connected_accounts_repo,
+            settling_debits=dunning_state_repo,
         ).execute(limit=100)
 
     async def replay_webhook_event(event_id: str) -> bool:
