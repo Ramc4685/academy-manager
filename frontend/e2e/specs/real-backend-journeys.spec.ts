@@ -92,7 +92,11 @@ test.describe("real-backend journeys", () => {
     const created = admin.waitForResponse(
       (r) => r.url().includes("/api/v2/admin/enrollments") && r.request().method() === "POST",
     );
-    await dialog.getByRole("button", { name: "Enroll" }).click();
+    // Pay first: the front desk takes the first month now, so the seat goes live.
+    await dialog.getByRole("radio", { name: /Record payment taken now/ }).check();
+    const submit = dialog.getByRole("button", { name: "Record and enroll" });
+    await expect(submit).toBeEnabled({ timeout: 30_000 });
+    await submit.click();
     expect((await created).status()).toBe(200);
     await expect(admin.getByText(family.studentName).first()).toBeVisible({ timeout: 30_000 });
 

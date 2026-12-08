@@ -172,11 +172,18 @@ export async function enroll(
   sessionId: string,
   family: SeededFamily,
 ): Promise<string> {
+  // Pay first would hold the seat behind a first-month invoice. These journeys
+  // test the monthly cycle, so add a free seat (owner) and then turn billing on:
+  // a live row with no first-month invoice.
   const row: { enrollment_id: string } = await api(request, adminToken, "POST", "/admin/enrollments", {
     session_id: sessionId,
     student_id: family.studentId,
     parent_id: family.parentId,
     full_name: family.studentName,
+    billing_mode: "free",
+  });
+  await api(request, adminToken, "PUT", `/admin/enrollments/${row.enrollment_id}/billing`, {
+    not_billed: false,
   });
   return row.enrollment_id;
 }
