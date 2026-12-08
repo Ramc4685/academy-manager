@@ -83,7 +83,7 @@ test("local builds keep local sign-in and the two native capabilities are indepe
   }
 
   const local = loadNativeConfig(cwd, "http://localhost:3001");
-  assert.ok(!local.server.allowNavigation.includes("academy.courtmastr.com"));
+  assert.deepEqual(local.server.allowNavigation, ["checkout.stripe.com", "demo-academy.courtmastr.com"]);
   const production = loadNativeConfig(cwd, "https://blno-academy.courtmastr.com");
   for (const platform of ["ios", "android"]) {
     assert.equal(local[platform].appendUserAgent, "CourtMastrNativeAuth/1");
