@@ -41,6 +41,12 @@ ROWS = [
     _academy("charlie", "Charlie Shuttle Academy"),
     _academy("delta", "Delta Club", public_page={"directory_listed": False, "published": True}),
     _academy("echo", "Echo Club", public_page={"directory_listed": True, "published": False}),
+    _academy(
+        "fresh",
+        "Fresh Club",
+        public_page={"directory_listed": True},
+        directory_listing_independent=True,
+    ),
     _academy("foxtrot", "Foxtrot Club", status="suspended"),
     _academy("golf", "Golf Club", public_page={"published": True}),  # key absent: hidden
     # Legacy slugs: filtered in the query, so they never empty a page.
@@ -55,10 +61,10 @@ def _use_case(real_db: Any) -> ListAcademyDirectory:
 
 
 @pytest.mark.asyncio
-async def test_lists_only_listed_published_active_slug_shaped_rows(real_db: Any) -> None:
+async def test_lists_only_listed_active_slug_shaped_rows(real_db: Any) -> None:
     await real_db["academies"].insert_many([dict(r) for r in ROWS])
     page = await _use_case(real_db).execute(q=None, cursor=None, limit=50)
-    assert [e.slug for e in page.items] == ["alpha", "bravo", "charlie", "india"]
+    assert [e.slug for e in page.items] == ["alpha", "bravo", "charlie", "fresh", "india"]
     assert page.items[0].host == "alpha.courtmastr.test"
     assert page.items[0].city is None
     assert page.next_cursor is None
@@ -77,7 +83,7 @@ async def test_pagination_returns_full_pages_and_visits_each_row_once(real_db: A
         cursor = page.next_cursor
         if cursor is None:
             break
-    assert seen == ["alpha", "bravo", "charlie", "india"]
+    assert seen == ["alpha", "bravo", "charlie", "fresh", "india"]
 
 
 @pytest.mark.asyncio
@@ -97,3 +103,24 @@ async def test_nul_in_search_is_rejected_before_mongo(real_db: Any, q: str) -> N
     await real_db["academies"].insert_many([dict(r) for r in ROWS])
     with pytest.raises(InvalidDirectoryQuery):
         await _use_case(real_db).execute(q=q, cursor=None, limit=20)
+
+
+@pytest.mark.asyncio
+async def test_search_finds_a_new_academy_outside_initial_results(real_db: Any) -> None:
+    rows = [_academy(f"club-{i:03}", f"Club {i}") for i in range(120)]
+    rows.append(
+        _academy(
+            "z-new",
+            "Z Shuttle Academy",
+            public_page={"directory_listed": True},
+            directory_listing_independent=True,
+        )
+    )
+    await real_db["academies"].insert_many(rows)
+    use_case = _use_case(real_db)
+
+    initial = await use_case.execute(q=None, cursor=None, limit=10)
+    assert len(initial.items) == 10
+    assert initial.next_cursor is not None
+    result = await use_case.execute(q="z shuttle", cursor=None, limit=10)
+    assert [entry.slug for entry in result.items] == ["z-new"]

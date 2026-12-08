@@ -16,7 +16,7 @@ import {
 } from "@/lib/academy-hub/targets";
 import { queryKeys } from "@/lib/query/keys";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 10;
 const SEARCH_DEBOUNCE_MS = 250;
 /** The directory API's own limit on `q`. */
 const SEARCH_MAX_CHARS = 64;
@@ -185,7 +185,7 @@ export function AcademyHub() {
           onRetry={() => void directory.refetch()}
           onOpen={(a) => open(a.host, a.name)}
         />
-        {directory.hasNextPage && (
+        {debouncedQuery && !directory.isPlaceholderData && directory.hasNextPage && (
           <Button
             variant="secondary"
             size="lg"

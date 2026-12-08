@@ -78,8 +78,8 @@ export function PlatformLandingPage() {
             attendance, take payments, manage waitlists, and run the academy from one app.
           </p>
           <div className={styles.ctaRow}>
-            <Link href="/login" className={styles.btnPrimary}>
-              Sign in
+            <Link href="/app?switch=1" className={styles.btnPrimary}>
+              Find your academy
               <span className={styles.arrow}>
                 <svg
                   width="12"

@@ -1,8 +1,8 @@
 """The cross-academy directory behind the app's academy picker.
 
 ``GET /api/v2/public/directory`` (anonymous, tenant-independent). Lists only
-academies that opted in (``public_page.directory_listed``), whose public page
-is published and whose tenant is servable (``status == "active"``, the same
+academies listed in the picker (``public_page.directory_listed``) whose tenant
+is servable (``status == "active"``, the same
 rule as ``Tenant.is_servable``). Each row is name, logo, sport, city and the
 host to open: never ids, contact details or settings.
 
@@ -52,7 +52,7 @@ class AcademyDirectoryRepo(Protocol):
     async def list_listed(
         self, *, name_pattern: str | None, after_slug: str | None, limit: int
     ) -> list[dict[str, Any]]:
-        """Listed, published, active academies with a ``SLUG_PATTERN`` slug,
+        """Listed, active academies with a ``SLUG_PATTERN`` slug,
         ordered by slug, slug > ``after_slug``, at most ``limit``. ``name_pattern`` is an already
         escaped regex matched case-insensitively against the name or slug."""
         ...

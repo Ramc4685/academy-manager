@@ -176,8 +176,8 @@ function PageSettingsCard() {
         />
         <Toggle
           testId="public-page-directory-listed"
-          label="List in the CourtMastr app"
-          hint="Families can find your academy by name and logo in the app's academy list. Shown only while your page is published."
+          label="List in the CourtMastr academy picker"
+          hint="Families can find your active academy by name in the app and on the web. Changing this setting makes listing independent of class-page publishing."
           checked={form.directory_listed}
           disabled={!isOwner}
           note={isOwner ? undefined : <OwnerOnlyFieldNote className="mt-1" />}

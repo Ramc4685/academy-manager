@@ -133,8 +133,8 @@ class PublicPageSettings(BaseModel):
 
     published: bool = False
     #: Listed in the cross-academy directory (``GET /public/directory``, the
-    #: app's academy picker). Off until the owner opts in; only a published
-    #: page on an active academy is ever listed.
+    #: academy picker). Provisioning enables it for new academies. Existing
+    #: records retain their visibility policy until the owner changes it.
     directory_listed: bool = False
     show_price: bool = True
     show_availability: bool = True

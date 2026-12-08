@@ -2,7 +2,7 @@
 
 Deliberately NOT tenant-scoped: it reads the platform-wide ``academies``
 collection, the one place where listing academies across tenants is the
-point. It returns only listed, published, active rows and projects only the
+point. It returns only listed, active rows and projects only the
 fields the directory may show.
 """
 
@@ -39,14 +39,18 @@ class MongoAcademyDirectoryRepository:
             slug["$gt"] = after_slug
         query: dict[str, Any] = {
             "public_page.directory_listed": True,
-            "public_page.published": True,
             "status": "active",
             "slug": slug,
+            # Existing listings were conditional on the class page being published.
+            "$or": [
+                {"public_page.published": True},
+                {"directory_listing_independent": True},
+            ],
         }
         if name_pattern:
             # shortcut: unanchored regex scans the listed rows; fine while the
             # directory is small, add a normalised-name index if it grows.
             regex = {"$regex": name_pattern, "$options": "i"}
-            query["$or"] = [{"display_name": regex}, {"name": regex}, {"slug": regex}]
+            query["$and"] = [{"$or": [{"display_name": regex}, {"name": regex}, {"slug": regex}]}]
         cursor = self._collection.find(query, _PROJECTION).sort("slug", 1).limit(limit)
         return [doc async for doc in cursor]

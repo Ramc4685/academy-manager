@@ -10,7 +10,7 @@
 import { test, expect } from "../fixtures/mock-api";
 import type { Page } from "@playwright/test";
 
-const BLNO_LOGIN = "https://blno.courtmastr.com/login?from=hub";
+const BLNO_LOGIN = "https://blno-academy.courtmastr.com/login?from=hub";
 const LAST_KEY = "cm.hub.lastAcademy";
 
 function hubUrl(baseURL: string | undefined, query = ""): string {
@@ -40,6 +40,68 @@ async function pretendNativeApp(page: Page, { hubBuild = true } = {}): Promise<v
 }
 
 test.describe("academy hub", () => {
+  test.beforeEach(async ({ page }) => {
+    const academies = [
+      { slug: "blno-academy", name: "BLNO Academy" },
+      { slug: "demo-academy", name: "Demo Academy" },
+      ...Array.from({ length: 12 }, (_, index) => ({
+        slug: `shuttle-${index + 1}`,
+        name: `Shuttle Club ${index + 1}`,
+      })),
+    ];
+    await page.route("**/api/v2/public/directory?*", (route) => {
+      const { searchParams } = new URL(route.request().url());
+      const query = searchParams.get("q")?.toLowerCase() ?? "";
+      const limit = Number(searchParams.get("limit"));
+      const offset = Number(searchParams.get("cursor") ?? 0);
+      const matches = academies.filter(({ name, slug }) =>
+        [name.toLowerCase(), slug].some((value) => value.includes(query)),
+      );
+      return route.fulfill({
+        json: {
+          items: matches.slice(offset, offset + limit).map((academy) => ({
+            ...academy,
+            host: `${academy.slug}.courtmastr.com`,
+            logo_url: null,
+            sport: "Badminton",
+            city: null,
+          })),
+          next_cursor: matches.length > offset + limit ? String(offset + limit) : null,
+        },
+      });
+    });
+  });
+
+  test("limits browsing and searches beyond the first page", async ({ page, baseURL }) => {
+    await page.goto(hubUrl(baseURL));
+    const rows = page.getByTestId(/^hub-academy-/);
+    await expect(rows).toHaveCount(10);
+    await expect(page.getByRole("button", { name: "Show more" })).toHaveCount(0);
+    await page.getByTestId("hub-search").fill("shuttle");
+    await page.getByRole("button", { name: "Show more" }).click();
+    await expect(page.getByTestId("hub-academy-shuttle-12")).toBeVisible();
+    await page.getByTestId("hub-search").fill("Shuttle Club 12");
+    await expect(rows).toHaveCount(1);
+    await expect(page.getByTestId("hub-academy-shuttle-12")).toBeVisible();
+  });
+
+  test("finds the picker from product sign-in and the homepage", async ({ page, baseURL }) => {
+    await page.goto(new URL("/login", hubUrl(baseURL)).toString());
+    await expect(page).toHaveURL(hubUrl(baseURL));
+    await expect(page.getByTestId("hub-search")).toBeVisible();
+
+    await page.goto(new URL("/", hubUrl(baseURL)).toString());
+    await page.getByRole("link", { name: "Find your academy" }).click();
+    await expect(page).toHaveURL(hubUrl(baseURL, "?switch=1"));
+    await expect(page.getByTestId("hub-search")).toBeVisible();
+  });
+
+  test("keeps a legacy BLNO sign-in return path on the shared host", async ({ request, baseURL }) => {
+    const legacy = new URL("/login?returnTo=%2Fparent%2Fpayments", hubUrl(baseURL));
+    const response = await request.get(legacy.toString(), { maxRedirects: 0 });
+    expect(response.status()).toBe(200);
+    expect(await response.text()).toContain("link-register");
+  });
   test("lists academies, searches, and opens the chosen academy's sign-in", async ({
     page,
     baseURL,
@@ -47,7 +109,7 @@ test.describe("academy hub", () => {
     await stubAcademyHosts(page);
     await page.goto(hubUrl(baseURL));
 
-    await expect(page.getByTestId("hub-academy-blno")).toBeVisible();
+    await expect(page.getByTestId("hub-academy-blno-academy")).toBeVisible();
     await expect(page.getByTestId("hub-academy-demo-academy")).toBeVisible();
 
     await page.getByTestId("hub-search").fill("zzz-no-such-academy");
@@ -55,7 +117,7 @@ test.describe("academy hub", () => {
     await page.getByTestId("hub-search").fill("blno");
     await expect(page.getByTestId("hub-academy-demo-academy")).toHaveCount(0);
 
-    await page.getByTestId("hub-academy-blno").click();
+    await page.getByTestId("hub-academy-blno-academy").click();
     await page.waitForURL(BLNO_LOGIN);
   });
 
@@ -71,7 +133,7 @@ test.describe("academy hub", () => {
     await page.clock.install();
     await page.goto(hubUrl(baseURL));
     const chosen = page.waitForRequest(BLNO_LOGIN);
-    await page.getByTestId("hub-academy-blno").click();
+    await page.getByTestId("hub-academy-blno-academy").click();
     await chosen;
     expect(await page.evaluate((key) => window.localStorage.getItem(key), LAST_KEY)).toContain(
       '"autoOpen":true',
@@ -101,7 +163,7 @@ test.describe("academy hub", () => {
       ([key]) =>
         window.localStorage.setItem(
           key,
-          JSON.stringify({ host: "blno.courtmastr.com", name: "BLNO Academy", autoOpen: true }),
+          JSON.stringify({ host: "blno-academy.courtmastr.com", name: "BLNO Academy", autoOpen: true }),
         ),
       [LAST_KEY],
     );
@@ -117,7 +179,7 @@ test.describe("academy hub", () => {
       ([key]) =>
         window.localStorage.setItem(
           key,
-          JSON.stringify({ host: "blno.courtmastr.com", name: "BLNO Academy", autoOpen: false }),
+          JSON.stringify({ host: "blno-academy.courtmastr.com", name: "BLNO Academy", autoOpen: false }),
         ),
       [LAST_KEY],
     );
@@ -136,7 +198,7 @@ test.describe("academy hub", () => {
       [LAST_KEY],
     );
     await page.goto(hubUrl(baseURL));
-    await expect(page.getByTestId("hub-academy-blno")).toBeVisible();
+    await expect(page.getByTestId("hub-academy-blno-academy")).toBeVisible();
     await expect(page.getByTestId("hub-auto-open")).toHaveCount(0);
     await expect(page.getByTestId("hub-last-academy")).toHaveCount(0);
   });

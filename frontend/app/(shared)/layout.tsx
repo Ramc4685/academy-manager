@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
+import { ACADEMY_SIGN_IN_PATH } from "@/lib/auth/continue-url";
+
 import {
   SharedShellSkeleton,
   sharedShellClassName,
@@ -19,7 +21,7 @@ export default function SharedLayout({ children }: { children: React.ReactNode }
       onAuthChange((user) => {
         setSignedIn(Boolean(user));
         setChecked(true);
-        if (!user) router.replace("/login");
+        if (!user) router.replace(ACADEMY_SIGN_IN_PATH);
       }),
     [router]
   );
