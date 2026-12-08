@@ -12,7 +12,15 @@ resolves and the native bridge allows; without it, the academy's
 ``primary_domain``. A row with no usable host is left out.
 
 Keyset pagination on the unique ``slug``: the cursor is the last slug seen,
-base64url-encoded so clients treat it as opaque.
+base64url-encoded so clients treat it as opaque. Only slug-shaped rows
+(``SLUG_PATTERN``) are read, so a legacy slug can neither empty a page nor
+leak into a cursor.
+
+``city`` is always null for now: nothing writes ``academies.city`` yet.
+
+Length and limit bounds live on the route's ``Query`` parameters; this use
+case only rejects what those cannot express (a non-printable search or
+cursor, which Mongo would refuse as an embedded null byte).
 """
 
 from __future__ import annotations
@@ -25,24 +33,27 @@ from typing import Any, Final, Protocol
 
 from backend.v2.contexts.identity.application.get_academy_use_case import DEFAULT_ACADEMY_SPORT
 from backend.v2.contexts.identity.application.public_academy_profile import (
-    _http_url_or_none,
-    _public_name,
+    http_url_or_none,
+    public_name,
 )
-from backend.v2.contexts.identity.application.public_page_settings import _bare_host
+from backend.v2.contexts.identity.application.public_page_settings import bare_host
 
 DEFAULT_LIMIT: Final = 20
 MAX_LIMIT: Final = 50
 MAX_QUERY_CHARS: Final = 64
-_MAX_CURSOR_CHARS: Final = 200
-_SLUG: Final = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62})$")
+MAX_CURSOR_CHARS: Final = 200
+#: Shape of a servable slug, as a Mongo ``$regex`` (the repo filters on it).
+#: ``(?!\n)`` because PCRE's ``$`` also matches before a trailing newline.
+SLUG_PATTERN: Final = r"^[a-z0-9][a-z0-9-]{0,62}(?!\n)$"
+_SLUG: Final = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 
 
 class AcademyDirectoryRepo(Protocol):
     async def list_listed(
         self, *, name_pattern: str | None, after_slug: str | None, limit: int
     ) -> list[dict[str, Any]]:
-        """Listed, published, active academies ordered by slug, slug >
-        ``after_slug``, at most ``limit``. ``name_pattern`` is an already
+        """Listed, published, active academies with a ``SLUG_PATTERN`` slug,
+        ordered by slug, slug > ``after_slug``, at most ``limit``. ``name_pattern`` is an already
         escaped regex matched case-insensitively against the name or slug."""
         ...
 
@@ -67,13 +78,15 @@ class InvalidDirectoryCursor(ValueError):
     pass
 
 
+class InvalidDirectoryQuery(ValueError):
+    pass
+
+
 def encode_cursor(slug: str) -> str:
     return base64.urlsafe_b64encode(slug.encode()).decode().rstrip("=")
 
 
 def decode_cursor(cursor: str) -> str:
-    if len(cursor) > _MAX_CURSOR_CHARS:
-        raise InvalidDirectoryCursor(cursor)
     try:
         slug = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
     except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
@@ -92,9 +105,10 @@ class ListAcademyDirectory:
     async def execute(
         self, *, q: str | None, cursor: str | None, limit: int = DEFAULT_LIMIT
     ) -> DirectoryPage:
-        limit = max(1, min(limit, MAX_LIMIT))
+        text = (q or "").strip()
+        if not text.isprintable():
+            raise InvalidDirectoryQuery(q)
         after = decode_cursor(cursor) if cursor else None
-        text = (q or "").strip()[:MAX_QUERY_CHARS]
         # One extra row tells whether another page exists.
         rows = await self._repo.list_listed(
             name_pattern=re.escape(text) if text else None, after_slug=after, limit=limit + 1
@@ -109,7 +123,7 @@ class ListAcademyDirectory:
 
     def _entry(self, doc: dict[str, Any]) -> DirectoryEntry | None:
         slug = doc.get("slug")
-        if not isinstance(slug, str) or not _SLUG.match(slug):
+        if not isinstance(slug, str) or not _SLUG.fullmatch(slug):
             return None
         host = self._host(slug, doc)
         if host is None:
@@ -117,8 +131,8 @@ class ListAcademyDirectory:
         academy_id = str(doc.get("academy_id") or "")
         return DirectoryEntry(
             slug=slug,
-            name=_public_name(doc, academy_id),
-            logo_url=_http_url_or_none(doc.get("logo_url")),
+            name=public_name(doc, academy_id),
+            logo_url=http_url_or_none(doc.get("logo_url")),
             sport=_short_text(doc.get("sport")) or DEFAULT_ACADEMY_SPORT,
             city=_short_text(doc.get("city")),
             host=host,
@@ -128,7 +142,7 @@ class ListAcademyDirectory:
         if self._base is not None:
             return f"{slug}.{self._base}"
         raw = doc.get("primary_domain")
-        return _bare_host(raw) if isinstance(raw, str) else None
+        return bare_host(raw) if isinstance(raw, str) else None
 
 
 def _short_text(value: object) -> str | None:

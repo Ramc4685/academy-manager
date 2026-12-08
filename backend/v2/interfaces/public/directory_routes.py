@@ -21,16 +21,16 @@ from fastapi.responses import JSONResponse
 from backend.v2.composition.public_page_read import PublicPageRead
 from backend.v2.contexts.identity.application.academy_directory import (
     DEFAULT_LIMIT,
+    MAX_CURSOR_CHARS,
     MAX_LIMIT,
     MAX_QUERY_CHARS,
     InvalidDirectoryCursor,
+    InvalidDirectoryQuery,
 )
 from backend.v2.interfaces.public.dtos import PublicDirectoryEntryDto, PublicDirectoryPageDto
 
 router = APIRouter()
 
-#: Path the tenancy middleware and the rate limiter key on.
-PUBLIC_DIRECTORY_PATH = "/api/v2/public/directory"
 CACHE_CONTROL = "public, max-age=60"
 
 
@@ -44,13 +44,15 @@ async def get_public_directory(
     response: Response,
     q: str | None = Query(default=None, max_length=MAX_QUERY_CHARS),
     limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
-    cursor: str | None = Query(default=None, max_length=200),
+    cursor: str | None = Query(default=None, max_length=MAX_CURSOR_CHARS),
 ) -> PublicDirectoryPageDto | JSONResponse:
     public_page: PublicPageRead = request.app.state.public_page
     try:
         page = await public_page.list_directory.execute(q=q, cursor=cursor, limit=limit)
     except InvalidDirectoryCursor:
         return JSONResponse(status_code=400, content={"detail": "Invalid cursor"})
+    except InvalidDirectoryQuery:
+        return JSONResponse(status_code=422, content={"detail": "Invalid search text"})
     response.headers["Cache-Control"] = CACHE_CONTROL
     return PublicDirectoryPageDto(
         items=[

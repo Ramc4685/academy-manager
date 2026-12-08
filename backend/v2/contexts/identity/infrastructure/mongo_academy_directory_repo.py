@@ -12,6 +12,8 @@ from typing import Any
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
+from backend.v2.contexts.identity.application.academy_directory import SLUG_PATTERN
+
 _PROJECTION = {
     "_id": 0,
     "academy_id": 1,
@@ -32,11 +34,14 @@ class MongoAcademyDirectoryRepository:
     async def list_listed(
         self, *, name_pattern: str | None, after_slug: str | None, limit: int
     ) -> list[dict[str, Any]]:
+        slug: dict[str, Any] = {"$regex": SLUG_PATTERN}
+        if after_slug:
+            slug["$gt"] = after_slug
         query: dict[str, Any] = {
             "public_page.directory_listed": True,
             "public_page.published": True,
             "status": "active",
-            "slug": {"$gt": after_slug} if after_slug else {"$type": "string"},
+            "slug": slug,
         }
         if name_pattern:
             # shortcut: unanchored regex scans the listed rows; fine while the

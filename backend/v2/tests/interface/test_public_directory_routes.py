@@ -228,6 +228,29 @@ def test_query_length_is_capped() -> None:
     assert _get(_app(_db()), q="x" * 65).status_code == 422
 
 
+@pytest.mark.parametrize("q", ["\x00", "a\x00b", "a\tb"])
+def test_non_printable_query_is_422_not_a_mongo_error(q: str) -> None:
+    response = _get(_app(_db()), q=q)
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid search text"}
+
+
+def test_cursor_length_is_capped() -> None:
+    assert _get(_app(_db()), cursor="A" * 201).status_code == 422
+
+
+def test_legacy_slug_rows_never_appear() -> None:
+    rows = [
+        _academy("acad-a", "alpha", "Alpha"),
+        _academy("acad-legacy-id", "Acad_Legacy_ID", "Legacy Id Slug"),
+        _academy("acad-b", "beta", "Beta"),
+    ]
+    body = _get(_app(_db(rows)), limit=1).json()
+    assert _slugs(body) == ["alpha"]
+    second = _get(_app(_db(rows)), limit=1, cursor=body["next_cursor"]).json()
+    assert _slugs(second) == ["beta"] and second["next_cursor"] is None
+
+
 def test_host_falls_back_to_primary_domain_without_a_base_domain() -> None:
     rows = [
         _academy("acad-a", "alpha", "Alpha", primary_domain="Alpha.Example."),
@@ -243,7 +266,7 @@ def test_cursor_round_trip() -> None:
     assert decode_cursor(encode_cursor("blno-academy")) == "blno-academy"
 
 
-async def test_use_case_clamps_limit_and_escapes_query() -> None:
+async def test_use_case_escapes_query_and_asks_for_one_extra_row() -> None:
     seen: dict[str, Any] = {}
 
     class _Repo:
@@ -254,5 +277,5 @@ async def test_use_case_clamps_limit_and_escapes_query() -> None:
             return []
 
     use_case = ListAcademyDirectory(_Repo(), platform_base_domain=BASE)
-    await use_case.execute(q="  a.b*  ", cursor=None, limit=500)
-    assert seen == {"name_pattern": r"a\.b\*", "after_slug": None, "limit": 51}
+    await use_case.execute(q="  a.b*  ", cursor=None, limit=20)
+    assert seen == {"name_pattern": r"a\.b\*", "after_slug": None, "limit": 21}

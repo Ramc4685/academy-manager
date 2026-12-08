@@ -128,6 +128,10 @@ No request may infer tenant from user alone. `default_academy_id` must not appea
 
 In SaaS mode (`settings.saas_mode = True`), any code path that would fall back to `default_academy_id` must instead raise or return an auth error. Composition helpers that currently inject `settings.default_academy_id` must be refactored to consume `request.state.auth_claims.academy_id`.
 
+### 6. Amendment (2026-12-07): the tenant-independent academy directory
+
+One anonymous route has no tenant at all: `GET /api/v2/public/directory`, the cross-academy list behind the app's academy picker. It must answer the same on every host, including `academy.courtmastr.com` (the product host and also a verified BLNO alias) and a suspended academy's host, so `TenancyMiddleware` passes the exact ASGI path through without resolving, checking or exposing a tenant (`TENANT_INDEPENDENT_PATHS` in `backend/v2/shared/auth/middleware.py`). The exception is narrow: the route is read-only and unauthenticated (a bearer token is ignored), reads only the platform `academies` collection through `MongoAcademyDirectoryRepository`, lists only academies an owner opted in (`public_page.directory_listed`) that are published and active, and returns only the allow-listed `PublicDirectoryEntryDto`. Any further tenant-independent path needs its own amendment here.
+
 ## Enforcement
 
 These mechanisms make the decision durable:

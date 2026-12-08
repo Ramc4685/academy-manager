@@ -252,7 +252,9 @@ class PublicDirectoryEntryDto(BaseModel):
     slug: str
     name: str
     logo_url: str | None = None
+    #: Raw sport value (e.g. ``badminton``); the client capitalises it.
     sport: str
+    #: Null until academies carry a city (nothing writes ``academies.city`` yet).
     city: str | None = None
     #: The academy's canonical public host (no scheme), e.g.
     #: ``demo-academy.courtmastr.com``.
