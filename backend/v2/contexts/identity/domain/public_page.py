@@ -132,6 +132,10 @@ class PublicPageSettings(BaseModel):
     model_config = {"frozen": True, "extra": "ignore"}
 
     published: bool = False
+    #: Listed in the cross-academy directory (``GET /public/directory``, the
+    #: app's academy picker). Off until the owner opts in; only a published
+    #: page on an active academy is ever listed.
+    directory_listed: bool = False
     show_price: bool = True
     show_availability: bool = True
     price_period_default: PricePeriodDefault = "month"

@@ -31953,6 +31953,84 @@
         "title": "PublicCoachDto",
         "type": "object"
       },
+      "PublicDirectoryEntryDto": {
+        "description": "One academy in the cross-academy directory: name and logo to show,\n``host`` to open. Never an id, contact detail or setting.",
+        "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Url"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "sport": {
+            "title": "Sport",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "sport",
+          "host"
+        ],
+        "title": "PublicDirectoryEntryDto",
+        "type": "object"
+      },
+      "PublicDirectoryPageDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicDirectoryEntryDto"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PublicDirectoryPageDto",
+        "type": "object"
+      },
       "PublicFaqDto": {
         "properties": {
           "answer": {
@@ -32083,6 +32161,11 @@
             },
             "title": "Coach Profiles",
             "type": "array"
+          },
+          "directory_listed": {
+            "default": false,
+            "title": "Directory Listed",
+            "type": "boolean"
           },
           "faqs": {
             "default": [],
@@ -40152,6 +40235,17 @@
               }
             ],
             "title": "Coach Profiles"
+          },
+          "directory_listed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Directory Listed"
           },
           "faqs": {
             "anyOf": [
@@ -64470,6 +64564,88 @@
           }
         },
         "summary": "Get Shared Certificate",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/v2/public/directory": {
+      "get": {
+        "operationId": "get_public_directory_api_v2_public_directory_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDirectoryPageDto"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The cursor is not one this endpoint issued."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Public Directory",
         "tags": [
           "public"
         ]

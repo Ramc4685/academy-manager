@@ -73,7 +73,7 @@ _HOST_RE = re.compile(
 _SCHEME_RE = re.compile(r"^https?://", re.IGNORECASE)
 
 
-def _bare_host(raw: str) -> str | None:
+def bare_host(raw: str) -> str | None:
     """The host name in ``raw``, or None.
 
     Accepts a bare host (``riverside.example``) or the same host written as
@@ -105,7 +105,7 @@ class GetPublicPageAddress:
         for key in ("primary_domain", "custom_domain"):
             raw = doc.get(key)
             if isinstance(raw, str):
-                host = _bare_host(raw)
+                host = bare_host(raw)
                 if host is not None:
                     return f"https://{host}/"
         return None
@@ -355,7 +355,7 @@ class UpdatePublicPageSettings:
             )
 
 
-_BOOL_KEYS = ("published", "show_price", "show_availability", "trials_open")
+_BOOL_KEYS = ("published", "directory_listed", "show_price", "show_availability", "trials_open")
 
 
 def _reject_coerced_booleans(fields: Mapping[str, Any]) -> None:
