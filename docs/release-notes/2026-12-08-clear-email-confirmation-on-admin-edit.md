@@ -1,6 +1,6 @@
 # clear-email-confirmation-on-admin-edit
 
-PR: TBD
+PR: #1264
 
 ## What changed
 When staff change a user's email in the admin directory, the old email confirmation is now cleared, so the new address no longer shows as confirmed until the user confirms it themselves. Re-saving the same address (including a casing-only change) keeps the confirmation, and a failed Firebase update restores it along with the old email.
