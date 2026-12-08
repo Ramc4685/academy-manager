@@ -16,6 +16,8 @@ import {
 import { loginPathForError } from "@/lib/auth/login-error";
 import { selfRegisterIfEligible } from "@/lib/auth/post-login-self-register";
 import { isAuthRejection, withTransientRetry } from "@/lib/auth/me-failure";
+import { ACADEMY_HUB_URL } from "@/lib/academy-hub/targets";
+import { canUseAcademyHub } from "@/lib/use-native-app";
 
 export default function PostLoginPage() {
   const router = useRouter();
@@ -28,7 +30,9 @@ export default function PostLoginPage() {
         if (!user) {
           clearBffIdentityCookie();
           clearPersonaHintCookie();
-          router.replace("/login");
+          // An app build that can open the hub starts there when signed out.
+          if (canUseAcademyHub()) window.location.replace(ACADEMY_HUB_URL);
+          else router.replace("/login");
           return;
         }
 
