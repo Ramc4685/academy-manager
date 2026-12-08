@@ -80,8 +80,53 @@ class MongoEnrollmentBillingTargetReader:
             # invoice for the month, so an unbillable enrollment is never priced.
             return base
 
+        return await self._priced(base, enrollment, period)
+
+    async def load_unsaved(
+        self,
+        *,
+        enrollment_id: str,
+        session_id: str,
+        student_id: str,
+        parent_id: str,
+        joined_at: datetime,
+        period: str,
+    ) -> EnrollmentBillingTarget:
+        """Price the first month of an enrollment that does not exist YET.
+
+        Pay-first activation (2026-12-08): a seat held until the family pays
+        is invoiced under the enrollment id the row will get on payment, so
+        the monthly generator's enrollment-keyed dedupe sees the paid month the
+        moment the row exists. Same resolver, so the same proration, discount
+        and calculation snapshot as every other first month.
+        """
+        enrollment: dict[str, Any] = {
+            "academy_id": current_academy_id(),
+            "enrollment_id": enrollment_id,
+            "session_id": session_id,
+            "student_id": student_id,
+            "parent_id": parent_id,
+            "status": "active",
+            "created_at": joined_at,
+        }
+        base = EnrollmentBillingTarget(
+            enrollment_id=enrollment_id,
+            academy_id=current_academy_id(),
+            student_id=student_id,
+            parent_id=parent_id,
+            monthly_price_cents=0,
+            status="active",
+        )
+        return await self._priced(base, enrollment, period)
+
+    async def _priced(
+        self, base: EnrollmentBillingTarget, enrollment: dict[str, Any], period: str
+    ) -> EnrollmentBillingTarget:
         session = await self._db["sessions"].find_one(
-            {"academy_id": academy_id, "session_id": str(enrollment.get("session_id") or "")}
+            {
+                "academy_id": current_academy_id(),
+                "session_id": str(enrollment.get("session_id") or ""),
+            }
         )
         (
             gross_cents,

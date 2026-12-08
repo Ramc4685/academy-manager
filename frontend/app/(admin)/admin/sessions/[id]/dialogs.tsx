@@ -19,6 +19,9 @@ import {
   type AdminStudentView,
   type AdminUserView,
   type CreateEnrollmentRequest,
+  type ManualPaymentMethodValue,
+  type RosterAddBillingMode,
+  type RosterAddResult,
 } from "@/lib/api/admin";
 import { getDeparturePolicy } from "@/lib/api/v2/departure-policy";
 import { queryKeys } from "@/lib/query/keys";
@@ -104,11 +107,29 @@ export function AddToRosterDialog({
     staleTime: 30_000,
   });
 
+  const isOwner = useIsOwner();
+  // Pay first: an unpriced class has nothing to bill, so only a free seat fits.
+  const [billingMode, setBillingMode] = useState<RosterAddBillingMode>("payment_link");
+  const [paymentMethod, setPaymentMethod] = useState<ManualPaymentMethodValue>("cash");
+  const [reference, setReference] = useState("");
+  const [sent, setSent] = useState<RosterAddResult | null>(null);
+  useEffect(() => {
+    if (open) {
+      setBillingMode(unpriced ? "free" : "payment_link");
+      setSent(null);
+    }
+  }, [open, unpriced]);
+
   const mutation = useMutation({
     mutationFn: (payload: CreateEnrollmentRequest) => createEnrollment(payload),
-    onSuccess: () => {
+    onSuccess: (result) => {
       setForm({ student_id: "", parent_id: "", full_name: "" });
       setError(null);
+      if (result.status === "pending_payment") {
+        // Keep the dialog open on what happens next; the roster still refreshes.
+        setSent(result);
+        return;
+      }
       onAdded();
     },
     onError: (err: Error) => setError(err.message ?? "Failed to enroll student."),
@@ -116,8 +137,43 @@ export function AddToRosterDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    mutation.mutate({ ...form, session_id: sessionId });
+    mutation.mutate({
+      ...form,
+      session_id: sessionId,
+      billing_mode: billingMode,
+      ...(billingMode === "record_payment"
+        ? { payment_method: paymentMethod, reference_number: reference || null }
+        : {}),
+    });
   };
+
+  if (sent) {
+    return (
+      <RallyDialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) onAdded();
+          onOpenChange(next);
+        }}
+        title="Payment link sent"
+        description="The seat is held until the family pays."
+        overline="Roster"
+      >
+        <p data-testid="roster-add-payment-pending" className="text-sm text-rally-ink">
+          {sent.full_name} has a seat held
+          {sent.payment_due_by ? ` until ${formatShortDateTime(sent.payment_due_by)}` : ""}. The
+          family was emailed the first month
+          {typeof sent.amount_cents === "number" ? ` (${formatCents(sent.amount_cents)})` : ""}. They
+          join the roster once it is paid. Unpaid by then, the seat is released.
+        </p>
+        <DialogActions>
+          <Button variant="primary" size="sm" type="button" onClick={() => onAdded()}>
+            Done
+          </Button>
+        </DialogActions>
+      </RallyDialog>
+    );
+  }
 
   return (
     <RallyDialog
@@ -154,7 +210,74 @@ export function AddToRosterDialog({
             }
           />
         </Field>
+        <Field label="Payment">
+          <div className="space-y-1 text-sm" role="radiogroup" aria-label="Payment">
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="billing_mode"
+                checked={billingMode === "payment_link"}
+                disabled={unpriced}
+                onChange={() => setBillingMode("payment_link")}
+              />
+              Send payment link (seat held 48 hours)
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="billing_mode"
+                checked={billingMode === "record_payment"}
+                disabled={unpriced}
+                onChange={() => setBillingMode("record_payment")}
+              />
+              Record payment taken now
+            </label>
+            {isOwner && (
+              <label className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="billing_mode"
+                  checked={billingMode === "free"}
+                  onChange={() => setBillingMode("free")}
+                />
+                Free seat (not billed)
+              </label>
+            )}
+          </div>
+        </Field>
+        {billingMode === "record_payment" && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Method">
+              <select
+                className={inputClass}
+                value={paymentMethod}
+                onChange={(e) => setPaymentMethod(e.target.value as ManualPaymentMethodValue)}
+              >
+                <option value="cash">Cash</option>
+                <option value="check">Check</option>
+                <option value="zelle">Zelle</option>
+                <option value="venmo">Venmo</option>
+                <option value="bank_transfer">Bank transfer</option>
+                <option value="other">Other</option>
+              </select>
+            </Field>
+            <Field label="Reference">
+              <input
+                className={inputClass}
+                value={reference}
+                maxLength={120}
+                onChange={(e) => setReference(e.target.value)}
+              />
+            </Field>
+          </div>
+        )}
         {unpriced && (
+          <p className="text-sm text-rally-muted">
+            This class has no price, so there is nothing to bill. Set the price to send a payment
+            link{isOwner ? ", or add a free seat." : ". Only the owner can add a free seat."}
+          </p>
+        )}
+        {unpriced && isOwner && (
           <UnpricedEnrollAcknowledgement checked={acknowledged} onChange={setAcknowledged} />
         )}
         <DialogActions>
@@ -165,9 +288,18 @@ export function AddToRosterDialog({
             variant="primary"
             size="sm"
             type="submit"
-            disabled={mutation.isPending || (unpriced && !acknowledged)}
+            disabled={
+              mutation.isPending ||
+              (unpriced && (!acknowledged || billingMode !== "free"))
+            }
           >
-            {mutation.isPending ? "Enrolling…" : "Enroll"}
+            {mutation.isPending
+              ? "Adding…"
+              : billingMode === "payment_link"
+                ? "Send payment link"
+                : billingMode === "record_payment"
+                  ? "Record and enroll"
+                  : "Enroll free"}
           </Button>
         </DialogActions>
       </form>

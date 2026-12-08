@@ -2006,6 +2006,7 @@ def test_add_to_roster_then_list_enrollments(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     assert r.status_code == 200, r.text
@@ -2026,6 +2027,7 @@ def test_list_enrollments_includes_level_and_dues_status(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     assert r.status_code == 200, r.text
@@ -2056,6 +2058,7 @@ def test_roster_lists_held_and_reclaim_pending_rows(admin_client):
                 "student_id": student_id,
                 "parent_id": "p-1",
                 "full_name": student_id,
+                "billing_mode": "free",
             },
         )
         enrollment_id = r.json()["enrollment_id"]
@@ -2078,6 +2081,7 @@ def test_roster_rows_carry_the_parent_name(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     listing = admin_client.get("/api/v2/admin/sessions/sess-1/enrollments").json()
@@ -2104,6 +2108,7 @@ def test_pause_and_resume_enrollment(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     enrollment_id = r.json()["enrollment_id"]
@@ -2179,6 +2184,7 @@ def test_transfer_enrollment_reserves_target_and_releases_source(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     enrollment_id = add.json()["enrollment_id"]
@@ -2226,6 +2232,7 @@ def test_bulk_transfer_moves_rows_and_reports_each_refusal(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     ).json()["enrollment_id"]
 
@@ -2273,7 +2280,13 @@ def test_copy_class_with_roster_creates_a_new_class_and_enrollments(admin_client
     source = _recurring_class(admin_client, amount_cents=9000)
     admin_client.post(
         "/api/v2/admin/enrollments",
-        json={"session_id": source, "student_id": "st-1", "parent_id": "p-1", "full_name": "Alice"},
+        json={
+            "session_id": source,
+            "student_id": "st-1",
+            "parent_id": "p-1",
+            "full_name": "Alice",
+            "billing_mode": "free",
+        },
     )
 
     r = admin_client.post(
@@ -2384,6 +2397,7 @@ def test_override_enrollment_fee_updates_regular_enrollment(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     enrollment_id = add.json()["enrollment_id"]
@@ -2411,6 +2425,7 @@ def test_cancel_enrollment_emits_event(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     enrollment_id = r.json()["enrollment_id"]
@@ -2962,6 +2977,7 @@ def test_add_to_roster_duplicate_returns_409_with_student_name(admin_client) -> 
         "student_id": "st-1",
         "parent_id": "p-1",
         "full_name": "Alice",
+        "billing_mode": "free",
     }
     first = admin_client.post("/api/v2/admin/enrollments", json=payload)
     assert first.status_code == 200, first.text
@@ -2997,6 +3013,7 @@ def test_add_to_roster_unexpected_error_returns_actionable_500(admin_client, cap
                 "student_id": "st-1",
                 "parent_id": "p-1",
                 "full_name": "Alice",
+                "billing_mode": "free",
             },
         )
 
@@ -3022,6 +3039,7 @@ def test_add_to_roster_full_session_reports_the_real_numbers(admin_client) -> No
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     assert first.status_code == 200, first.text
@@ -3033,6 +3051,7 @@ def test_add_to_roster_full_session_reports_the_real_numbers(admin_client) -> No
             "student_id": "st-2",
             "parent_id": "p-1",
             "full_name": "Bob",
+            "billing_mode": "free",
         },
     )
 

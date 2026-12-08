@@ -3133,6 +3133,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/admin/pending-seats/{hold_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw a payment link: free the seat and void the invoice */
+        post: operations["cancel_pending_seat_api_v2_admin_pending_seats__hold_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/admin/people/duplicate-check": {
         parameters: {
             query?: never;
@@ -4527,6 +4544,23 @@ export interface paths {
         };
         /** List dated occurrences and coach assignment state for a session */
         get: operations["list_session_occurrences_api_v2_admin_sessions__session_id__occurrences_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/admin/sessions/{session_id}/pending-seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Seats held until the family pays the first month */
+        get: operations["list_pending_seats_api_v2_admin_sessions__session_id__pending_seats_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9347,6 +9381,8 @@ export interface components {
         };
         /** AdminEnrollmentView */
         AdminEnrollmentView: {
+            /** Amount Cents */
+            amount_cents?: number | null;
             /**
              * Dues Status
              * @default current
@@ -9359,6 +9395,10 @@ export interface components {
             enrollment_id: string;
             /** Full Name */
             full_name: string;
+            /** Hold Id */
+            hold_id?: string | null;
+            /** Invoice Id */
+            invoice_id?: string | null;
             /** Latest Event Date */
             latest_event_date?: string | null;
             /** Latest Event Type */
@@ -9412,6 +9452,8 @@ export interface components {
              * @default 0
              */
             pathway_skills_total: number;
+            /** Payment Due By */
+            payment_due_by?: string | null;
             /** Pending Cancellation At */
             pending_cancellation_at?: string | null;
             /** Session Id */
@@ -15425,10 +15467,30 @@ export interface components {
         };
         /** EditRosterAddRequest */
         EditRosterAddRequest: {
+            /**
+             * Billing Mode
+             * @default payment_link
+             * @enum {string}
+             */
+            billing_mode: "payment_link" | "record_payment" | "free";
+            /**
+             * Free Reason
+             * @default scholarship
+             * @enum {string}
+             */
+            free_reason: "owner_child" | "coach_child" | "scholarship" | "other";
             /** Full Name */
             full_name: string;
             /** Parent Id */
             parent_id: string;
+            /**
+             * Payment Method
+             * @default cash
+             * @enum {string}
+             */
+            payment_method: "cash" | "check" | "zelle" | "venmo" | "bank_transfer" | "other";
+            /** Reference Number */
+            reference_number?: string | null;
             /** Session Id */
             session_id: string;
             /** Start Level Id */
@@ -19279,6 +19341,47 @@ export interface components {
              */
             payroll_missing_invoices: "block" | "pay_zero";
         };
+        /** PendingSeatList */
+        PendingSeatList: {
+            /** Pending */
+            pending: components["schemas"]["PendingSeatView"][];
+        };
+        /** PendingSeatView */
+        PendingSeatView: {
+            /**
+             * Amount Cents
+             * @default 0
+             */
+            amount_cents: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Hold Id */
+            hold_id: string;
+            /** Invoice Id */
+            invoice_id?: string | null;
+            /** Parent Id */
+            parent_id: string;
+            /** Period */
+            period?: string | null;
+            /** Session Id */
+            session_id: string;
+            /** Source */
+            source: string;
+            /** Status */
+            status: string;
+            /** Student Id */
+            student_id: string;
+            /** Student Name */
+            student_name: string;
+        };
         /** PhoneMatch */
         PhoneMatch: {
             /** Children */
@@ -22997,6 +23100,10 @@ export interface components {
         WaitlistOfferConfirmation: {
             /** Enrollment Id */
             enrollment_id: string;
+            /** Invoice Id */
+            invoice_id?: string | null;
+            /** Payment Due By */
+            payment_due_by?: string | null;
             /** Waitlist Id */
             waitlist_id: string;
         };
@@ -29024,6 +29131,37 @@ export interface operations {
             };
         };
     };
+    cancel_pending_seat_api_v2_admin_pending_seats__hold_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hold_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingSeatList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_possible_duplicates_api_v2_admin_people_duplicate_check_post: {
         parameters: {
             query?: never;
@@ -31777,6 +31915,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminSessionOccurrenceList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_pending_seats_api_v2_admin_sessions__session_id__pending_seats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingSeatList"];
                 };
             };
             /** @description Validation Error */

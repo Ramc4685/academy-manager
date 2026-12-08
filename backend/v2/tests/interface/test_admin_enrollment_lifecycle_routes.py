@@ -13,6 +13,7 @@ def test_events_route_pages_with_limit_and_cursor(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     enrollment_id = created.json()["enrollment_id"]
@@ -69,6 +70,7 @@ def test_events_route_rejects_limit_over_500(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     enrollment_id = created.json()["enrollment_id"]
@@ -85,6 +87,7 @@ def test_events_route_rejects_a_malformed_cursor(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     enrollment_id = created.json()["enrollment_id"]
@@ -103,6 +106,7 @@ def test_pause_route_rejects_missing_resume_or_review_date(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     enrollment_id = created.json()["enrollment_id"]
@@ -126,6 +130,7 @@ def test_pause_route_requires_review_date_and_records_default_policy(admin_clien
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     enrollment_id = created.json()["enrollment_id"]
@@ -171,6 +176,7 @@ def test_move_route_accepts_effective_date_and_returns_proration_result(admin_cl
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     enrollment_id = created.json()["enrollment_id"]
@@ -213,6 +219,7 @@ def test_withdraw_route_defaults_to_credit_and_accepts_refund_or_adjustment(admi
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     enrollment_id = created.json()["enrollment_id"]
@@ -243,6 +250,7 @@ def test_remove_route_requires_reason_and_records_actor(admin_client):
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     enrollment_id = created.json()["enrollment_id"]

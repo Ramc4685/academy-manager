@@ -443,6 +443,12 @@ SCHEDULED_JOB_MONITORS: dict[str, dict[str, Any]] = {
         "checkin_margin": 30,
         "max_runtime": 30,
     },
+    # Pay-first (2026-12-08): activates paid seat holds, expires unpaid ones.
+    "process_pending_seats": {
+        "schedule": {"type": "interval", "value": 5, "unit": "minute"},
+        "checkin_margin": 10,
+        "max_runtime": 5,
+    },
     # Mobile M5 (D3): erases self-service deleted accounts once their 14-day
     # grace window ends. Hourly; a failed account is retried on the next tick.
     "execute_account_deletions": {
@@ -1108,6 +1114,29 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # construction used to happen per-request outside composition/ entirely.
     # Wire it exactly like the admin roster-add path above.
     app.state.coach.add_student_to_roster.set_seat_broker(_holds.seat_broker)
+    # Pay-first activation (2026-12-08): a staff roster add or a confirmed
+    # waitlist offer holds the seat behind the first month's invoice and goes
+    # active when it is paid (process_pending_seats below), instead of
+    # seating the child free and billing later. Built here, after the admin
+    # container exists, for the same line-budget reason as set_seat_broker.
+    from backend.v2.composition.pending_seat_billing import compose_pending_seats
+
+    _roster_add = app.state.admin.edit_roster_add
+    app.state.pending_seats = compose_pending_seats(
+        db,
+        send_invoice=app.state.admin.send_billing_invoice,
+        void_invoice=app.state.admin.void_billing_invoice,
+        promote=app.state.admin.promote_from_waitlist,
+        welcome_notifier=_roster_add._welcome_notifier,
+        roster_notifier=_roster_add._roster_notifier,
+        enrollment_events=_roster_add._enrollment_events,
+    )
+    _roster_add.set_pay_first(
+        hold=app.state.pending_seats.hold, holds=app.state.pending_seats.holds
+    )
+    app.state.parent.confirm_waitlist_offer.set_pay_first(
+        hold=app.state.pending_seats.hold, holds=app.state.pending_seats.holds
+    )
     # Stop-all-classes + leaving report (issue #698; also outside
     # composition/admin.py's line budget).
     from backend.v2.composition.departures import compose_departures
@@ -1326,6 +1355,30 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         await _run_local_daily("process_scheduled_resume_actions", _for_academy)
         if totals["processed"]:
             log.info("scheduled_resume_actions_processed", extra=totals)
+
+    async def _process_pending_seats() -> None:
+        await _run_leased_job(
+            "process_pending_seats", timedelta(minutes=4), _process_pending_seats_body
+        )
+
+    async def _process_pending_seats_body() -> None:
+        # Pay-first (2026-12-08): paid holds become active rows; holds unpaid
+        # after 48h give the seat back, void the invoice and re-offer it.
+        totals = {"activated": 0, "expired": 0, "waiting": 0, "failed": 0}
+        process = app.state.pending_seats.process
+        for academy_id in await _scheduler_academy_ids(
+            MongoAcademyRepository(db), scheduler_fallback_academy_id
+        ):
+            try:
+                with tenant_scope(academy_id):
+                    result = await process.execute()
+            except Exception:
+                log.exception("pending_seats_failed", extra={"academy_id": academy_id})
+                continue
+            for key in totals:
+                totals[key] += result[key]
+        if totals["activated"] or totals["expired"] or totals["failed"]:
+            log.info("pending_seats_processed", extra=totals)
 
     async def _sweep_expired_waitlist_offers() -> None:
         await _run_leased_job(
@@ -2283,6 +2336,14 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         "interval",
         minutes=1,
         id="process_campaign_queue",
+        replace_existing=True,
+        max_instances=1,
+    )
+    scheduler.add_job(
+        _process_pending_seats,
+        "interval",
+        minutes=5,
+        id="process_pending_seats",
         replace_existing=True,
         max_instances=1,
     )

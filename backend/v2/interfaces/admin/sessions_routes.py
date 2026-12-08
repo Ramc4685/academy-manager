@@ -16,6 +16,9 @@ from backend.v2.composition.session_announcements import (
     SessionAnnouncementService,
     SessionNotFound,
 )
+from backend.v2.contexts.billing.application.use_cases.enrollment_not_billed import (
+    SetEnrollmentBillingCommand,
+)
 from backend.v2.contexts.coaching.application.use_cases.correct_attendance import (
     CorrectAttendanceCommand,
 )
@@ -93,6 +96,8 @@ from backend.v2.interfaces.admin.views import (
     MissedClassFamilyView,
     OverrideEnrollmentFeeRequest,
     PauseEnrollmentRequest,
+    PendingSeatList,
+    PendingSeatView,
     RemoveEnrollmentRequest,
     SessionAnnouncementList,
     SessionAnnouncementPostRequest,
@@ -859,13 +864,30 @@ async def list_enrollments(
 )
 async def add_to_roster(
     body: EditRosterAddRequest,
+    request: Request,
     claims: AuthClaims = Depends(require_persona("admin")),
     use_cases: AdminUseCases = Depends(get_admin_use_cases),
 ) -> AdminEnrollmentView:
-    try:
-        enrollment = await use_cases.edit_roster_add.execute(
-            EditRosterAddCommand(**body.model_dump(), actor_id=claims.user_id)
+    if body.billing_mode == "free" and "owner" not in claims.roles:
+        # Same tier as "Not billed" on an existing row (owner only).
+        raise HTTPException(
+            status_code=403,
+            detail="Only the academy owner can add a student as a free seat.",
         )
+    command = EditRosterAddCommand(
+        session_id=body.session_id,
+        student_id=body.student_id,
+        parent_id=body.parent_id,
+        full_name=body.full_name,
+        start_level_id=body.start_level_id,
+        actor_id=claims.user_id,
+        billing_mode="direct" if body.billing_mode == "free" else body.billing_mode,
+    )
+    try:
+        if body.billing_mode == "free":
+            enrollment = await use_cases.edit_roster_add.execute(command)
+        else:
+            return await _add_pay_first(request, use_cases, body, command, claims)
     except DomainError:
         # 404/409 semantics and the machine-readable `error.code` the frontend
         # reads belong to the single global handler; never convert them here.
@@ -897,6 +919,7 @@ async def add_to_roster(
                 "to support."
             ),
         ) from exc
+    not_billed = await _mark_free_seat(request, claims, enrollment.enrollment_id, body)
     return AdminEnrollmentView(
         enrollment_id=enrollment.enrollment_id,
         session_id=enrollment.session_id,
@@ -906,7 +929,122 @@ async def add_to_roster(
         parent_id=body.parent_id,
         status=enrollment.status,
         enrolled_at=datetime.now(UTC),
+        not_billed=not_billed,
     )
+
+
+async def _mark_free_seat(
+    request: Request, claims: AuthClaims, enrollment_id: str, body: EditRosterAddRequest
+) -> bool:
+    """Free seat: the row is active; mark it Not billed so no run invoices it.
+    A failure is logged and reported as billed, never hidden: staff can set
+    Not billed from the roster."""
+    setter = getattr(request.app.state, "admin_enrollment_billing", None)
+    if setter is None:
+        return False
+    try:
+        await setter.execute(
+            claims.academy_id,
+            SetEnrollmentBillingCommand(
+                enrollment_id=enrollment_id,
+                not_billed=True,
+                reason=body.free_reason,
+                note="Added to the roster as a free seat",
+                actor_id=claims.user_id,
+            ),
+        )
+    except Exception:
+        log.exception("admin.roster_add_free_mark_failed", extra={"enrollment_id": enrollment_id})
+        return False
+    return True
+
+
+async def _add_pay_first(
+    request: Request,
+    use_cases: AdminUseCases,
+    body: EditRosterAddRequest,
+    command: EditRosterAddCommand,
+    claims: AuthClaims,
+) -> AdminEnrollmentView:
+    """Pay-first roster add (2026-12-08): hold the seat behind the first
+    month's invoice. ``record_payment`` records the desk payment and
+    activates at once; ``payment_link`` waits for the family to pay."""
+    outcome = await use_cases.edit_roster_add.execute_pay_first(command)
+    hold = outcome.hold
+    enrollment_id = outcome.enrollment_id
+    if (
+        hold is not None
+        and enrollment_id is None
+        and body.billing_mode == "record_payment"
+        and hold.invoice_id
+    ):
+        services = request.app.state.pending_seats
+        record: Any = use_cases.record_manual_payment
+        await record(
+            invoice_id=hold.invoice_id,
+            amount_cents=hold.amount_cents,
+            payment_method=body.payment_method,
+            reference_number=body.reference_number,
+            notes="First month, taken when added to the roster",
+            actor_id=claims.user_id,
+            idempotency_key=f"pay-first-desk-{hold.hold_id}",
+        )
+        enrollment_id = await services.activate.execute(hold.hold_id, reason="paid_at_desk")
+    pending = hold is not None and enrollment_id is None
+    return AdminEnrollmentView(
+        enrollment_id=enrollment_id or (hold.enrollment_id if hold else ""),
+        session_id=body.session_id,
+        student_id=body.student_id,
+        student_name=body.full_name,
+        full_name=body.full_name,
+        parent_id=body.parent_id,
+        status="pending_payment" if pending else "active",
+        enrolled_at=None if pending else datetime.now(UTC),
+        hold_id=hold.hold_id if hold else None,
+        invoice_id=hold.invoice_id if hold else None,
+        amount_cents=hold.amount_cents if hold else None,
+        payment_due_by=hold.expires_at if pending and hold else None,
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/pending-seats",
+    response_model=PendingSeatList,
+    summary="Seats held until the family pays the first month",
+)
+async def list_pending_seats(
+    session_id: str,
+    request: Request,
+    claims: AuthClaims = Depends(require_persona("admin")),
+) -> PendingSeatList:
+    services = request.app.state.pending_seats
+    holds = await services.holds.list_for_session(session_id)
+    return PendingSeatList(
+        pending=[
+            PendingSeatView(**h.model_dump(include=set(PendingSeatView.model_fields)))
+            for h in holds
+            if h.status in ("pending", "activating")
+        ]
+    )
+
+
+@router.post(
+    "/pending-seats/{hold_id}/cancel",
+    response_model=PendingSeatList,
+    summary="Withdraw a payment link: free the seat and void the invoice",
+)
+async def cancel_pending_seat(
+    hold_id: str,
+    request: Request,
+    claims: AuthClaims = Depends(require_persona("admin")),
+) -> PendingSeatList:
+    services = request.app.state.pending_seats
+    hold = await services.holds.get(hold_id)
+    if hold is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not await services.cancel.execute(hold_id, reason="cancelled_by_staff"):
+        raise HTTPException(status_code=409, detail="This seat is no longer waiting on payment.")
+    return PendingSeatList(pending=[])
 
 
 def _encode_enrollment_events_cursor(cursor: tuple[datetime, str]) -> str:

@@ -249,6 +249,15 @@ export interface AdminEnrollmentList {
   enrollments: AdminEnrollmentView[];
 }
 
+/**
+ * Pay first (2026-12-08). `payment_link` (default): hold the seat 48h and email
+ * the prorated first month. `record_payment`: staff took the money now.
+ * `free`: owner only; seated now and marked Not billed.
+ */
+export type RosterAddBillingMode = "payment_link" | "record_payment" | "free";
+
+export type ManualPaymentMethodValue = "cash" | "check" | "zelle" | "venmo" | "bank_transfer" | "other";
+
 export interface CreateEnrollmentRequest {
   session_id: string;
   student_id: string;
@@ -256,6 +265,18 @@ export interface CreateEnrollmentRequest {
   full_name: string;
   /** D-10: omitted places a new child on the first pathway level. */
   start_level_id?: string;
+  billing_mode?: RosterAddBillingMode;
+  payment_method?: ManualPaymentMethodValue;
+  reference_number?: string | null;
+}
+
+export interface RosterAddResult extends Omit<AdminEnrollmentView, "status"> {
+  /** `pending_payment` while the seat waits on the first month's invoice. */
+  status: EnrollmentStatus | "pending_payment";
+  hold_id?: string | null;
+  invoice_id?: string | null;
+  amount_cents?: number | null;
+  payment_due_by?: string | null;
 }
 
 export interface TransferEnrollmentRequest {
@@ -2121,8 +2142,8 @@ export function listSessionEnrollments(sessionId: string): Promise<AdminEnrollme
   });
 }
 
-export function createEnrollment(payload: CreateEnrollmentRequest): Promise<AdminEnrollmentView> {
-  return apiFetch<AdminEnrollmentView>("/admin/enrollments", {
+export function createEnrollment(payload: CreateEnrollmentRequest): Promise<RosterAddResult> {
+  return apiFetch<RosterAddResult>("/admin/enrollments", {
     method: "POST",
     body: JSON.stringify(payload),
   });
