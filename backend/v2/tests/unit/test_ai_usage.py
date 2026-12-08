@@ -109,11 +109,13 @@ async def test_calls_for_one_academy_are_not_counted_for_another() -> None:
     db = AsyncMongoMockClient()["test_db"]
     await db["academies"].insert_many([{"academy_id": "acad-a"}, {"academy_id": "acad-b"}])
     repo = MongoAiCallRepository(db)
+    # compose_ai_usage counts the real current month, so stamp with the real clock.
+    now = datetime.now(UTC)
     with tenant_scope("acad-a"):
         for _ in range(20):
-            await repo.record(_row(NOW))
+            await repo.record(_row(now))
     with tenant_scope("acad-b"):
-        await repo.record(_row(NOW))
+        await repo.record(_row(now))
 
     wiring = compose_ai_usage(db, _HasFeature({"acad-b"}))
     a = await wiring.get_ai_usage_for_academy.execute("acad-a")
