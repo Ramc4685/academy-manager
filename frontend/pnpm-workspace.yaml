@@ -11,7 +11,10 @@ overrides:
   '@grpc/grpc-js': 1.14.5
   esbuild: 0.28.1
   tmp: 0.2.7
-  'miniflare>ws': 8.21.0
+  # GHSA-37g9-w4hg-h9qr (ws 8.x); patched in >=8.23.0. Dev/build-only,
+  # transitive via miniflare (wrangler) and puppeteer-core (@lhci/cli).
+  'miniflare>ws': 8.23.1
+  ws@8: ^8.23.1
   undici: ^7.29.1
   # GHSA-2vr4-cq9g-pvrc / GHSA-rpw4-54j3-4h4q / GHSA-j6r3-76f7-8jcv
   # (ip-address SSRF classifier and subnet-family bypasses); patched in
@@ -72,6 +75,13 @@ overrides:
   # in >=11.1.1. Dev-only: @lhci/cli declares uuid@^8 but only calls
   # require('uuid').v4(), which 11.x still exports from its CJS build.
   uuid: ^11.1.1
+  # GHSA-ghv9-86vm-4v8m / GHSA-m6qr-m48x-3xhh / GHSA-w3gc-668g-rf8f
+  # (cross-spawn 7.x); patched in >=7.1.1. Dev-only, transitive via eslint.
+  cross-spawn@7: ^7.1.1
+  # GHSA-v36f-rjg3-3v46 and six sibling advisories (websocket-driver <0.8.3);
+  # patched in >=0.8.3. Transitive via firebase > @firebase/database >
+  # faye-websocket, whose >=0.5.1 range allows 0.8.x.
+  websocket-driver: ^0.8.3
 
 # pnpm audit evaluates upstream declared ranges even when the lockfile applies
 # the patched override. Each entry below is pinned above to a patched release.
