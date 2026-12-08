@@ -88,6 +88,7 @@ from backend.v2.composition.waitlist_offers import (
 from backend.v2.composition.waiver_assignment import compose_admin_student_waivers
 from backend.v2.contexts.billing.application.ports import StripeGateway
 from backend.v2.contexts.billing.application.use_cases.admin_payment_ops import (
+    GenerateMonthlyPayments,
     GenerateMonthlyPaymentsCommand,
 )
 from backend.v2.contexts.billing.application.use_cases.connect_onboarding import (
@@ -1087,6 +1088,24 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.admin.admin_registration_review.set_level_placement(_placement)
     app.state.admin.edit_roster_add.set_level_placement(_placement)
     app.state.coach.add_student_to_roster.set_level_placement(_placement)
+    # First-month billing: a family who joins after billing_day used to get
+    # no invoice until the next month's run. A registration approved in a
+    # later month than it started is invoiced at once (prorated, through
+    # billing's own scoped generator); staff roster adds and confirmed
+    # waitlist offers wait for the daily sweep in
+    # _run_monthly_invoice_generation, so a comp seat can be marked Not billed
+    # first. The adapter does not email:
+    # the next send pass does, so a request never races the job's send pass.
+    from backend.v2.composition.first_month_billing import GeneratorFirstMonthBilling
+
+    _first_month_billing = GeneratorFirstMonthBilling(
+        db,
+        GenerateMonthlyPayments(
+            payments=app.state.admin.generate_monthly_payments._payments,
+            audit=app.state.admin.generate_monthly_payments._audit,
+        ),
+    )
+    app.state.admin.admin_registration_review.set_first_month_billing(_first_month_billing)
     # The event-driven promotion path (Enrollment.EnrollmentCancelled ->
     # PromoteFromWaitlist, wired via install_handlers in compose_parent) is a
     # SECOND PromoteFromWaitlist instance, distinct from the one above that
@@ -1957,6 +1976,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 GenerateMonthlyPaymentsCommand(period=period)
             )
 
+        async def _generate_new_enrollments(period: str) -> Any:
+            return await app.state.admin.generate_monthly_payments.execute(
+                GenerateMonthlyPaymentsCommand(period=period, new_enrollments_only=True)
+            )
+
         # Issue #430: generation creates invoices, this sends them. Absent on
         # an older composition bundle, in which case generation behaves as it
         # did before and nothing is emailed.
@@ -1985,6 +2009,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
                 generate=_generate,
                 now=local_now,
                 send_invoices=send_invoices,
+                generate_new_enrollments=_generate_new_enrollments,
             )
             for key, value in academy_totals.items():
                 totals[key] = totals.get(key, 0) + value
@@ -2028,6 +2053,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             or totals["invoice_email_pass_failed"]
             or totals["invoice_mint_send_failed"]
             or totals["generation_failed"]
+            or totals.get("new_enrollment_sweep_created", 0)
+            or totals.get("new_enrollment_sweep_failed", 0)
         ):
             return
         counts = {key: value for key, value in totals.items() if key != "created"}
@@ -2908,6 +2935,7 @@ async def _run_monthly_invoice_generation(
     generate: Callable[[str], Awaitable[Any]],
     now: datetime,
     send_invoices: Callable[[str], Awaitable[Any]] | None = None,
+    generate_new_enrollments: Callable[[str], Awaitable[Any]] | None = None,
 ) -> dict[str, int]:
     """Generate monthly invoices for every academy with an unfinished period.
 
@@ -2946,6 +2974,16 @@ async def _run_monthly_invoice_generation(
     inside the academy's ``tenant_scope``. All three are injected so the
     scheduling rules above can be tested without a running app.
 
+    ``generate_new_enrollments`` (first-month billing) is the daily catch-up
+    for that gap: once the current period is recorded, each run bills the
+    enrollments CREATED this period that hold no invoice yet (staff roster
+    adds, waitlist offers, registrations approved after billing_day), prorated
+    from the day they joined, and rows RESUMED this period (pause resume, hold
+    return) whose month went unbilled, prorated from the resume (G5). It never re-walks older rows, so the "no full
+    invoice for a late joiner" rule above still holds for rows that predate
+    it. Failures are counted (``new_enrollment_sweep_failed``) and do not
+    force a same-day retry; the next day's run tries again.
+
     ``send_invoices`` (issue #430) emails the period's undelivered invoices.
     It runs on every run, not only the ones that generate — it is its own
     retry mechanism, since the generation gate above deliberately stops
@@ -2968,6 +3006,7 @@ async def _run_monthly_invoice_generation(
         "repaired_orphan_keys": 0,
         "repaired_partial_invoices": 0,
         "failed_repair": 0,
+        "failed_rows": 0,
         "skipped_reviewed": 0,
         "invoices_emailed": 0,
         "invoice_emails_failed": 0,
@@ -2981,6 +3020,9 @@ async def _run_monthly_invoice_generation(
         # #1033: the notify-on-mint pass inside generation raised. Not a retry
         # reason: the sweep right after it re-selects every undelivered invoice.
         "invoice_mint_send_failed": 0,
+        # First-month catch-up sweep (see docstring).
+        "new_enrollment_sweep_created": 0,
+        "new_enrollment_sweep_failed": 0,
     }
     log = logging.getLogger("backend.v2.scheduler")
     for academy_id in academy_ids:
@@ -3033,12 +3075,16 @@ async def _run_monthly_invoice_generation(
                     totals["invoice_mint_send_failed"] += 1
                 created = int(getattr(result, "created", 0) or 0)
                 failed_repair = int(getattr(result, "failed_repair", 0) or 0)
-                if failed_repair:
+                failed_rows = int(getattr(result, "failed_rows", 0) or 0)
+                if failed_repair or (failed_rows and not is_catch_up):
                     # The run returned normally but swallowed per-enrollment
-                    # repair failures. Recording success here would switch off
-                    # the daily retry for exactly the enrollments that still
-                    # need it, so leave the period unrecorded and let the next
-                    # tick re-attempt (idempotent for everything that worked).
+                    # failures (a repair, or G4 a row whose billing raised).
+                    # Recording success here would switch off the daily retry
+                    # for exactly the enrollments that still need it, so leave
+                    # the period unrecorded and let the next tick re-attempt
+                    # (idempotent for everything that worked). A prior-period
+                    # catch-up records the month despite failed rows: retrying
+                    # it all next month is how a stuck row became a back-bill.
                     totals["partial_run_count"] += 1
                     log.warning(
                         "monthly_invoice_generation_partial",
@@ -3046,6 +3092,7 @@ async def _run_monthly_invoice_generation(
                             "academy_id": academy_id,
                             "period": run_period,
                             "failed_repair": failed_repair,
+                            "failed_rows": failed_rows,
                             "created_count": created,
                         },
                     )
@@ -3076,11 +3123,28 @@ async def _run_monthly_invoice_generation(
                     "repaired_orphan_keys",
                     "repaired_partial_invoices",
                     "failed_repair",
+                    "failed_rows",
                     "skipped_reviewed",
                 ):
                     totals[key] += int(getattr(result, key, 0) or 0)
             if ran_any:
                 totals["academy_count"] += 1
+            if generate_new_enrollments is not None:
+                # The prior period too: a row created on the last evening of
+                # the month whose creation-time call failed is otherwise
+                # never swept.
+                for sweep_period in (prior_period, period):
+                    if sweep_period in generated_periods:
+                        continue
+                    if await _sweep_new_enrollments(
+                        db=db,
+                        academy_id=academy_id,
+                        period=sweep_period,
+                        generate_new_enrollments=generate_new_enrollments,
+                        totals=totals,
+                        log=log,
+                    ):
+                        generated_periods.append(sweep_period)
             if send_invoices is not None:
                 # Deliberately outside the `due` loop, and so run on every
                 # run rather than only on generation runs. `_due_periods`
@@ -3112,6 +3176,49 @@ async def _run_monthly_invoice_generation(
         summary["created_count"] = totals["created"]
         log.info("monthly_invoices_generated", extra={**summary, "period": period})
     return totals
+
+
+async def _sweep_new_enrollments(
+    *,
+    db: AsyncIOMotorDatabase[Any],
+    academy_id: str,
+    period: str,
+    generate_new_enrollments: Callable[[str], Awaitable[Any]],
+    totals: dict[str, int],
+    log: logging.Logger,
+) -> bool:
+    """Bill ``period``'s not-yet-invoiced new enrollments; True iff it created
+    any (so the caller's send pass covers that period). Never raises.
+
+    Only once the period's billing_day run is recorded: before that, the run
+    itself bills every enrollment, new ones included.
+    """
+    try:
+        if not await _monthly_generation_recorded(db, academy_id, period):
+            return False
+        result = await generate_new_enrollments(period)
+    except Exception:
+        totals["new_enrollment_sweep_failed"] += 1
+        log.exception(
+            "new_enrollment_invoice_sweep_failed academy=%s period=%s", academy_id, period
+        )
+        return False
+    mint_send = getattr(result, "mint_send", None)
+    if mint_send is not None:
+        _fold_send_counts(totals, mint_send)
+    if getattr(result, "mint_send_failed", False):
+        totals["invoice_mint_send_failed"] += 1
+    if int(getattr(result, "failed_rows", 0) or 0):
+        # G4: logged per enrollment by the generator; the sweep re-runs daily.
+        totals["new_enrollment_sweep_failed"] += 1
+    created = int(getattr(result, "created", 0) or 0)
+    totals["new_enrollment_sweep_created"] += created
+    if created:
+        log.info(
+            "new_enrollment_invoices_generated",
+            extra={"academy_id": academy_id, "period": period, "created_count": created},
+        )
+    return created > 0
 
 
 def _fold_send_counts(totals: dict[str, int], outcome: Any) -> None:

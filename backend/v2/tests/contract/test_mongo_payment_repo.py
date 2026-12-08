@@ -278,8 +278,10 @@ async def test_generate_monthly_prorates_first_period_and_stores_snapshot(db, ac
     invoice = await db["invoices"].find_one({"academy_id": acad, "enrollment_id": "enroll-1"})
     assert invoice is not None
     # Mon+Fri: 9 dates in May, so the month sells 8 classes (4 per weekly
-    # meeting) at $12.50 and the 9th is free; 3 left = 10_000 * 3/8.
-    assert invoice["total_cents"] == 3_750
+    # meeting) at $12.50 and the 9th is free. Counted from the join date (G2),
+    # not the run: May 18, 22, 25, 29 = 10_000 * 4/8, the class an hour after
+    # the run included (the student joined that morning).
+    assert invoice["total_cents"] == 5_000
     assert invoice["invoice_id"] == "inv-monthly-enroll-1-2026-05"
     # Verify the calculation snapshot was still produced and consumed.
     snapshot = await db["billing_calculation_snapshots"].find_one(
@@ -287,8 +289,8 @@ async def test_generate_monthly_prorates_first_period_and_stores_snapshot(db, ac
     )
     assert snapshot is not None
     assert snapshot["total_eligible_classes"] == 9
-    assert snapshot["billable_remaining_classes"] == 3
-    assert snapshot["excluded_occurrences"]["sess-prorate:2026-05-18:18:00"] == "SAME_DAY_CUTOFF"
+    assert snapshot["billable_remaining_classes"] == 4
+    assert "sess-prorate:2026-05-18:18:00" in snapshot["included_occurrence_ids"]
 
 
 @pytest.mark.asyncio

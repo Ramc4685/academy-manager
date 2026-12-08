@@ -251,6 +251,21 @@ class MongoBillingLedgerRepository(TenantScopedRepository):
         )
         return self._invoice_from_doc(doc) if doc else None
 
+    async def list_invoices_for_enrollment_period(
+        self, enrollment_id: str, period: str, *, statuses: set[str]
+    ) -> list[LedgerInvoice]:
+        """Every invoice for the enrollment-month, newest first."""
+        cursor = self.collection.find(
+            {
+                "academy_id": current_academy_id(),
+                "enrollment_id": enrollment_id,
+                "period": period,
+                "status": {"$in": sorted(statuses)},
+            },
+            sort=[("created_at", -1), ("invoice_id", -1)],
+        )
+        return [self._invoice_from_doc(doc) async for doc in cursor]
+
     async def list_undelivered_invoices_for_period(
         self, period: str, *, limit: int = 100
     ) -> list[LedgerInvoice]:

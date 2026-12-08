@@ -23,6 +23,7 @@ from pymongo.errors import DuplicateKeyError
 from backend.v2.contexts.billing.application.use_cases.admin_payment_ops import (
     GenerateMonthlyPaymentsResult,
     MonthlyGenerationSkippedDetail,
+    NewEnrollmentScope,
 )
 from backend.v2.contexts.billing.application.use_cases.apply_enrollment_move import (
     MoveDiscountReader,
@@ -42,6 +43,7 @@ from backend.v2.contexts.billing.domain.ledger import (
     TUITION_DISCOUNT_SOURCE_TYPE,
     InvoiceLine,
     LedgerInvoice,
+    invoice_holds_tuition,
 )
 from backend.v2.contexts.billing.domain.models import AppliedCreditState
 from backend.v2.contexts.billing.domain.plan_price_change import (
@@ -1141,20 +1143,138 @@ class MongoMonthlyBillingGenerator:
         return outcome("candidate")
 
     async def classify_monthly_enrollments(
-        self, period: str, *, now: datetime, academy_timezone: str
+        self,
+        period: str,
+        *,
+        now: datetime,
+        academy_timezone: str,
+        scope: NewEnrollmentScope | None = None,
     ) -> AsyncIterator[MonthlyEnrollmentClassification]:
-        """Every enrollment the monthly run reads, in run order, classified read-only."""
+        """Every enrollment the monthly run reads, in run order, classified read-only.
+
+        ``scope`` (first-month billing) pre-filters to rows created around
+        ``period``; the generator's ``_scoped_skip`` makes the exact call.
+        """
+        query: dict[str, Any] = {
+            "academy_id": current_academy_id(),
+            "status": {"$in": list(MONTHLY_RUN_ENROLLMENT_STATUSES)},
+        }
+        if scope is not None:
+            # Coarse bound only (a day either side of the academy month); the
+            # exact month is decided on the session's clock, the one pricing
+            # uses, in ``_scoped_skip``.
+            bounds = BillingPeriod.from_label(period, timezone_name=academy_timezone)
+            window = {
+                "$gte": bounds.start_at - timedelta(days=1),
+                "$lt": bounds.end_at + timedelta(days=1),
+            }
+            # G5: a row resumed (or back from hold) this month is swept too.
+            query["$or"] = [{"created_at": window}, {"resumed_at": window}]
+            if scope.enrollment_ids is not None:
+                query["enrollment_id"] = {"$in": list(scope.enrollment_ids)}
         cursor = self._db["enrollments"].find(
-            {
-                "academy_id": current_academy_id(),
-                "status": {"$in": list(MONTHLY_RUN_ENROLLMENT_STATUSES)},
-            },
+            query,
             sort=[("created_at", 1), ("enrollment_id", 1)],
         )
+        self._classify_failures = 0
         async for enrollment in cursor:
-            yield await self.classify_monthly_enrollment(
-                enrollment, period=period, now=now, academy_timezone=academy_timezone
-            )
+            try:
+                classified = await self.classify_monthly_enrollment(
+                    enrollment, period=period, now=now, academy_timezone=academy_timezone
+                )
+            except Exception:
+                # G4 covers classification too: a corrupt skip_periods or
+                # deferral on one row must not end the walk for the rest.
+                self._classify_failures += 1
+                logging.getLogger(__name__).exception(
+                    "monthly_invoice_classify_failed",
+                    extra={"enrollment_id": enrollment.get("enrollment_id"), "period": period},
+                )
+                continue
+            yield classified
+
+    async def _scoped_skip(
+        self,
+        enrollment: dict[str, Any],
+        *,
+        enrollment_id: str,
+        student_doc: dict[str, Any] | None,
+        session_doc: dict[str, Any],
+        period: str,
+        academy_timezone: str,
+    ) -> tuple[str | None, datetime | None]:
+        """``(why a scoped run leaves enrollment alone, resumed_at)``.
+
+        The reason is ``"existing"`` when the month is already invoiced
+        (checked before pricing so the daily sweep does not stamp a fresh
+        snapshot every day), ``"out_of_scope"`` when the row was neither
+        created nor resumed in ``period``, else ``None``. ``resumed_at`` is
+        set when only a resume brings the row in scope (G5): the month was
+        skipped while it was paused or held, and is billed from the resume.
+        """
+        timezone_name = (
+            await resolve_session_doc_timezone(academy_timezone_lookup(self._db), session_doc)
+            or academy_timezone
+        )
+        resumed_at: datetime | None = None
+        if not in_new_enrollment_scope(enrollment, period=period, academy_timezone=timezone_name):
+            resumed_at = _coerce_datetime(enrollment.get("resumed_at"))
+            if resumed_at is None or _local_period_label(resumed_at, timezone_name) != period:
+                return "out_of_scope", None
+            if await _any_period_invoice_exists(
+                self._db, enrollment_id=enrollment_id, period=period
+            ):
+                # The month's invoice was voided (on pause). Its key is taken,
+                # so a fresh invoice cannot be minted under it, and recovery
+                # would spend family credit before failing. Leave it to staff.
+                logging.getLogger(__name__).warning(
+                    "monthly_invoice_resume_month_voided",
+                    extra={"enrollment_id": enrollment_id, "period": period},
+                )
+                return "existing", None
+        if await _existing_period_invoice_id(self._db, enrollment_id=enrollment_id, period=period):
+            return "existing", None
+        if await _other_enrollment_billed(
+            self._db, enrollment=enrollment, enrollment_id=enrollment_id, period=period
+        ):
+            return "existing", None
+        if await _checkout_paid_period(
+            self._db, enrollment=enrollment, student_doc=student_doc, period=period
+        ):
+            return "existing", None
+        return None, resumed_at
+
+    async def _full_run_skip(
+        self,
+        enrollment: dict[str, Any],
+        *,
+        enrollment_id: str,
+        student_doc: dict[str, Any] | None,
+        session_doc: dict[str, Any],
+        period: str,
+        academy_timezone: str,
+    ) -> str | None:
+        timezone_name = (
+            await resolve_session_doc_timezone(academy_timezone_lookup(self._db), session_doc)
+            or academy_timezone
+        )
+        created_at = _coerce_datetime(enrollment.get("created_at"))
+        if created_at is not None and _local_period_label(created_at, timezone_name) > period:
+            return "out_of_scope"
+        if not in_new_enrollment_scope(enrollment, period=period, academy_timezone=timezone_name):
+            return None
+        if await _existing_period_invoice_id(self._db, enrollment_id=enrollment_id, period=period):
+            # Checked before pricing so a re-run does not stamp a snapshot.
+            return "existing"
+        if await _other_enrollment_billed(
+            self._db, enrollment=enrollment, enrollment_id=enrollment_id, period=period
+        ):
+            return "existing"
+        if await _checkout_paid_period(
+            self._db, enrollment=enrollment, student_doc=student_doc, period=period
+        ):
+            return "existing"
+        return None
 
     async def count_unbilled_enrollments(self, period: str) -> int:
         """Read-only: enrollments the monthly run would invoice for ``period``
@@ -1187,14 +1307,18 @@ class MongoMonthlyBillingGenerator:
                 )
             if fee_by_session[classified.session_id] <= 0:
                 continue
-            if await self._find_existing_invoice_for_enrollment_period(
-                enrollment_id=classified.enrollment_id, period=period
+            # A blank draft does not hide the row (G3): an admin who opened it
+            # and never filled it in would otherwise never see the month unbilled.
+            if await _existing_period_invoice_id(
+                self._db, enrollment_id=classified.enrollment_id, period=period, blank_claims=False
             ):
                 continue
             count += 1
         return count
 
-    async def generate_monthly_payments(self, period: str) -> GenerateMonthlyPaymentsResult:
+    async def generate_monthly_payments(
+        self, period: str, *, scope: NewEnrollmentScope | None = None
+    ) -> GenerateMonthlyPaymentsResult:
         academy_id = current_academy_id()
         (
             self._invoice_due_days,
@@ -1211,177 +1335,226 @@ class MongoMonthlyBillingGenerator:
         repaired_orphan_keys = 0
         repaired_partial_invoices = 0
         failed_repair = 0
+        failed_rows = 0
         skipped_reviewed = 0
         async for classified in self.classify_monthly_enrollments(
-            period, now=now, academy_timezone=academy_timezone
+            period, now=now, academy_timezone=academy_timezone, scope=scope
         ):
-            enrollment = classified.enrollment
-            enrollment_id = classified.enrollment_id
-            session_id = classified.session_id
-            student_id = classified.student_id
-            student_doc = classified.student_doc
-            # The reason is the source of truth: never let a skip fall through to pricing.
-            if classified.skip is not None:
-                skipped_paused += 1
-                skipped_details.append(
-                    self._skip_detail(
-                        classified.skip,
-                        enrollment=enrollment,
-                        student_doc=student_doc,
-                        period=period,
+            try:
+                enrollment = classified.enrollment
+                enrollment_id = classified.enrollment_id
+                session_id = classified.session_id
+                student_id = classified.student_id
+                student_doc = classified.student_doc
+                # The reason is the source of truth: never let a skip fall through to pricing.
+                if classified.skip is not None:
+                    skipped_paused += 1
+                    skipped_details.append(
+                        self._skip_detail(
+                            classified.skip,
+                            enrollment=enrollment,
+                            student_doc=student_doc,
+                            period=period,
+                        )
                     )
+                    continue
+                if classified.kind == "not_billed":
+                    skipped_no_charge += 1
+                    continue
+                if classified.kind == "existing":
+                    skipped_existing += 1
+                    continue
+                session_doc = await self._db["sessions"].find_one(
+                    {"academy_id": academy_id, "session_id": session_id}
                 )
-                continue
-            if classified.kind == "not_billed":
-                skipped_no_charge += 1
-                continue
-            if classified.kind == "existing":
-                skipped_existing += 1
-                continue
-            session_doc = await self._db["sessions"].find_one(
-                {"academy_id": academy_id, "session_id": session_id}
-            )
-            (
-                gross_amount_cents,
-                discount_cents,
-                net_amount_cents,
-                _snapshot_id,
-                discount_policy,
-                tuition_description,
-            ) = await resolve_monthly_charge(
-                repo=self._repo,
-                enrollment=enrollment,
-                session_doc=session_doc or {},
-                period=period,
-                now=now,
-            )
-            if gross_amount_cents <= 0:
-                skipped_no_charge += 1
-                continue
-            parent_id = resolved_parent_id(enrollment, student_doc)
-            if not parent_id:
-                skipped_no_charge += 1
-                continue
-            existing_invoice_id = await self._find_existing_invoice_for_enrollment_period(
-                enrollment_id=enrollment_id,
-                period=period,
-            )
-            monthly_invoice_id = self._monthly_invoice_id(enrollment_id, period)
-            existing_invoice_complete = (
-                existing_invoice_id == monthly_invoice_id
-                and await self._monthly_invoice_is_complete(
+                # Before pricing: resolving a period stamps a calculation snapshot,
+                # so a row that will not be invoiced must not be priced.
+                parent_id = resolved_parent_id(enrollment, student_doc)
+                if not parent_id:
+                    skipped_no_charge += 1
+                    continue
+                if scope is None:
+                    # The full run gets the scoped run's guards for rows that
+                    # are new this period, so a billing_day after the 1st, the
+                    # admin "Generate monthly" button or a G4 retry cannot bill
+                    # a drop/re-add or a paid waitlisted registration twice;
+                    # and it never bills a month the row did not exist in
+                    # (a stuck prior-period retry reaching January rows).
+                    full_skip = await self._full_run_skip(
+                        enrollment,
+                        enrollment_id=enrollment_id,
+                        student_doc=student_doc,
+                        session_doc=session_doc or {},
+                        period=period,
+                        academy_timezone=academy_timezone,
+                    )
+                    if full_skip is not None:
+                        if full_skip == "existing":
+                            skipped_existing += 1
+                        continue
+                if scope is not None:
+                    skip_scoped, resumed_at = await self._scoped_skip(
+                        enrollment,
+                        enrollment_id=enrollment_id,
+                        student_doc=student_doc,
+                        session_doc=session_doc or {},
+                        period=period,
+                        academy_timezone=academy_timezone,
+                    )
+                    if skip_scoped is not None:
+                        if skip_scoped == "existing":
+                            skipped_existing += 1
+                        continue
+                    if resumed_at is not None:
+                        # Prorate from the resume, not the original join.
+                        enrollment = {**enrollment, "billing_start_at": resumed_at}
+                (
+                    gross_amount_cents,
+                    discount_cents,
+                    net_amount_cents,
+                    _snapshot_id,
+                    discount_policy,
+                    tuition_description,
+                ) = await resolve_monthly_charge(
+                    repo=self._repo,
+                    enrollment=enrollment,
+                    session_doc=session_doc or {},
+                    period=period,
+                    now=now,
+                )
+                if gross_amount_cents <= 0:
+                    skipped_no_charge += 1
+                    continue
+                existing_invoice_id = await self._find_existing_invoice_for_enrollment_period(
                     enrollment_id=enrollment_id,
                     period=period,
-                    gross_cents=gross_amount_cents,
-                    applied_credit_cents=await self._monthly_invoice_applied_credit_cents(
+                )
+                monthly_invoice_id = self._monthly_invoice_id(enrollment_id, period)
+                existing_invoice_complete = (
+                    existing_invoice_id == monthly_invoice_id
+                    and await self._monthly_invoice_is_complete(
                         enrollment_id=enrollment_id,
                         period=period,
-                    ),
+                        gross_cents=gross_amount_cents,
+                        applied_credit_cents=await self._monthly_invoice_applied_credit_cents(
+                            enrollment_id=enrollment_id,
+                            period=period,
+                        ),
+                    )
+                ) or (
+                    existing_invoice_id is not None
+                    and existing_invoice_id != monthly_invoice_id
+                    and await self._invoice_has_consistent_lines(invoice_id=existing_invoice_id)
                 )
-            ) or (
-                existing_invoice_id is not None
-                and existing_invoice_id != monthly_invoice_id
-                and await self._invoice_has_consistent_lines(invoice_id=existing_invoice_id)
-            )
-            if existing_invoice_complete:
-                await self._upsert_complete_monthly_invoice_key(
-                    enrollment_id=enrollment_id,
-                    period=period,
-                    now=now,
-                )
-                skipped_existing += 1
-                continue
-            payment_id = str(new_ulid())
-            invoice_key_id = str(new_ulid())
-            try:
-                await self._db["billing_invoice_keys"].insert_one(
-                    {
-                        "academy_id": academy_id,
-                        "invoice_key_id": invoice_key_id,
-                        "payment_id": payment_id,
-                        "enrollment_id": enrollment_id,
-                        "period": period,
-                        "status": "claimed",
-                        "created_at": now,
-                        "updated_at": now,
-                    }
-                )
-            except DuplicateKeyError:
-                invoice_key = await self._db["billing_invoice_keys"].find_one(
-                    {
-                        "academy_id": academy_id,
-                        "enrollment_id": enrollment_id,
-                        "period": period,
-                    }
-                )
-                if await self._monthly_invoice_key_review_is_current(
-                    invoice_key=invoice_key,
-                    enrollment_id=enrollment_id,
-                    period=period,
-                ):
-                    # An operator already looked at this key and wrote down why
-                    # it is acceptable. Re-running recovery would re-derive the
-                    # same unrepairable outcome and re-report it (#599).
-                    skipped_reviewed += 1
-                    continue
-                recovered = await self._recover_orphan_monthly_invoice(
-                    enrollment_id=enrollment_id,
-                    parent_id=parent_id,
-                    student_id=student_id,
-                    period=period,
-                    gross_amount_cents=gross_amount_cents,
-                    discount_cents=discount_cents,
-                    net_amount_cents=net_amount_cents,
-                    discount_policy=discount_policy,
-                    invoice_key=invoice_key,
-                    tuition_description=tuition_description,
-                    now=now,
-                )
-                if recovered == "repaired_orphan":
-                    created += 1
-                    repaired_orphan_keys += 1
-                elif recovered == "repaired_partial":
-                    repaired_partial_invoices += 1
-                elif recovered == "already_complete":
+                if existing_invoice_complete:
+                    await self._upsert_complete_monthly_invoice_key(
+                        enrollment_id=enrollment_id,
+                        period=period,
+                        now=now,
+                    )
                     skipped_existing += 1
-                else:
-                    failed_repair += 1
-                continue
-            applied_credit_cents = 0
-            if self._credit_ledger is not None:
-                applied_credit_cents = await self._credit_ledger.apply_available_credits(
-                    parent_id=parent_id,
-                    invoice_id=payment_id,
-                    amount_due_cents=net_amount_cents,
+                    continue
+                payment_id = str(new_ulid())
+                invoice_key_id = str(new_ulid())
+                try:
+                    await self._db["billing_invoice_keys"].insert_one(
+                        {
+                            "academy_id": academy_id,
+                            "invoice_key_id": invoice_key_id,
+                            "payment_id": payment_id,
+                            "enrollment_id": enrollment_id,
+                            "period": period,
+                            "status": "claimed",
+                            "created_at": now,
+                            "updated_at": now,
+                        }
+                    )
+                except DuplicateKeyError:
+                    invoice_key = await self._db["billing_invoice_keys"].find_one(
+                        {
+                            "academy_id": academy_id,
+                            "enrollment_id": enrollment_id,
+                            "period": period,
+                        }
+                    )
+                    if await self._monthly_invoice_key_review_is_current(
+                        invoice_key=invoice_key,
+                        enrollment_id=enrollment_id,
+                        period=period,
+                    ):
+                        # An operator already looked at this key and wrote down why
+                        # it is acceptable. Re-running recovery would re-derive the
+                        # same unrepairable outcome and re-report it (#599).
+                        skipped_reviewed += 1
+                        continue
+                    recovered = await self._recover_orphan_monthly_invoice(
+                        enrollment_id=enrollment_id,
+                        parent_id=parent_id,
+                        student_id=student_id,
+                        period=period,
+                        gross_amount_cents=gross_amount_cents,
+                        discount_cents=discount_cents,
+                        net_amount_cents=net_amount_cents,
+                        discount_policy=discount_policy,
+                        invoice_key=invoice_key,
+                        tuition_description=tuition_description,
+                        now=now,
+                    )
+                    if recovered == "repaired_orphan":
+                        created += 1
+                        repaired_orphan_keys += 1
+                    elif recovered == "repaired_partial":
+                        repaired_partial_invoices += 1
+                    elif recovered == "already_complete":
+                        skipped_existing += 1
+                    else:
+                        failed_repair += 1
+                    continue
+                applied_credit_cents = 0
+                if self._credit_ledger is not None:
+                    applied_credit_cents = await self._credit_ledger.apply_available_credits(
+                        parent_id=parent_id,
+                        invoice_id=payment_id,
+                        amount_due_cents=net_amount_cents,
+                    )
+                # Recurring tuition discount (#244) is applied to the net charge before
+                # the ledger write, so the generated invoice reflects the discounted amount.
+                # Phase 2A complete: write only to the ledger (legacy Payment write removed).
+                # Phase 5 will delete MongoPaymentRepository once the prod backfill is confirmed.
+                amount_cents = max(net_amount_cents - applied_credit_cents, 0)
+                if self._ledger_repo is not None:
+                    await self._dual_write_ledger_invoice(
+                        ledger_repo=self._ledger_repo,
+                        payment_id=payment_id,
+                        enrollment_id=enrollment_id,
+                        parent_id=parent_id,
+                        student_id=student_id,
+                        period=period,
+                        gross_cents=gross_amount_cents,
+                        discount_cents=discount_cents,
+                        total_cents=amount_cents,
+                        applied_credit_cents=applied_credit_cents,
+                        discount_policy=discount_policy,
+                        tuition_description=tuition_description,
+                        now=now,
+                    )
+                    await self._mark_monthly_invoice_key(
+                        enrollment_id=enrollment_id,
+                        period=period,
+                        status="complete",
+                        now=now,
+                    )
+                created += 1
+            except Exception:
+                # G4: one bad row (an unreadable session timezone, a corrupt
+                # document) must not stop every later enrollment in the academy.
+                # The scheduler leaves the period unrecorded while any row
+                # failed, so the next run retries it (idempotent for the rest).
+                failed_rows += 1
+                logging.getLogger(__name__).exception(
+                    "monthly_invoice_enrollment_failed",
+                    extra={"enrollment_id": classified.enrollment_id, "period": period},
                 )
-            # Recurring tuition discount (#244) is applied to the net charge before
-            # the ledger write, so the generated invoice reflects the discounted amount.
-            # Phase 2A complete: write only to the ledger (legacy Payment write removed).
-            # Phase 5 will delete MongoPaymentRepository once the prod backfill is confirmed.
-            amount_cents = max(net_amount_cents - applied_credit_cents, 0)
-            if self._ledger_repo is not None:
-                await self._dual_write_ledger_invoice(
-                    ledger_repo=self._ledger_repo,
-                    payment_id=payment_id,
-                    enrollment_id=enrollment_id,
-                    parent_id=parent_id,
-                    student_id=student_id,
-                    period=period,
-                    gross_cents=gross_amount_cents,
-                    discount_cents=discount_cents,
-                    total_cents=amount_cents,
-                    applied_credit_cents=applied_credit_cents,
-                    discount_policy=discount_policy,
-                    tuition_description=tuition_description,
-                    now=now,
-                )
-                await self._mark_monthly_invoice_key(
-                    enrollment_id=enrollment_id,
-                    period=period,
-                    status="complete",
-                    now=now,
-                )
-            created += 1
         return GenerateMonthlyPaymentsResult(
             created=created,
             skipped_existing=skipped_existing,
@@ -1391,6 +1564,7 @@ class MongoMonthlyBillingGenerator:
             repaired_orphan_keys=repaired_orphan_keys,
             repaired_partial_invoices=repaired_partial_invoices,
             failed_repair=failed_repair,
+            failed_rows=failed_rows + getattr(self, "_classify_failures", 0),
             skipped_reviewed=skipped_reviewed,
             skipped_details=skipped_details,
         )
@@ -1428,6 +1602,42 @@ def _local_period_label(instant: datetime, timezone_name: str) -> str:
     except (KeyError, ValueError):
         tz = ZoneInfo("UTC")
     return instant.astimezone(tz).strftime("%Y-%m")
+
+
+def in_new_enrollment_scope(
+    enrollment: Mapping[str, Any], *, period: str, academy_timezone: str
+) -> bool:
+    """True iff a first-month (scoped) run may bill ``enrollment`` for ``period``.
+
+    The row must have been CREATED in ``period``: the billing_day run already
+    walked every row that existed then, and a row with no ``created_at``
+    predates first-month billing, so neither is touched.
+
+    A registration's first month (``enrolled_at``, the application's start, in
+    ``period``) belongs to checkout, which charged it prorated or quoted it at
+    $0. Its checkout payment carries no enrollment_id, so the generator's own
+    dedupe cannot see it. A registration approved in a LATER month than it
+    started is billed for that month like any other continuing month; if its
+    checkout paid that later month, approval's ``skip_periods`` stamp and the
+    generator's checkout-payment check keep it from being charged twice.
+
+    ``academy_timezone`` should be the clock pricing uses for the row (the
+    session's zone), or the month boundaries disagree.
+    """
+    created_at = _coerce_datetime(enrollment.get("created_at"))
+    if created_at is None or _local_period_label(created_at, academy_timezone) != period:
+        return False
+    if enrollment.get("registration_application_id"):
+        enrolled_at = _coerce_datetime(enrollment.get("enrolled_at"))
+        if enrolled_at is None or _local_period_label(enrolled_at, academy_timezone) == period:
+            return False
+    return True
+
+
+async def academy_local_period(db: Any, now: datetime) -> str:
+    """``YYYY-MM`` of ``now`` on the current academy's calendar (UTC if unset),
+    the label the scheduled run uses for the period."""
+    return _local_period_label(now, await _academy_timezone(db) or "UTC")
 
 
 def _coerce_datetime(value: object | None) -> datetime | None:
@@ -1778,14 +1988,20 @@ async def resolve_monthly_charge(
         }
     )
     if prior_consumed is not None:
-        return (
-            0,
-            0,
-            0,
-            str(prior_consumed.get("snapshot_id")),
-            None,
-            _tuition_line_description(period, None),
-        )
+        if await _any_period_invoice_exists(repo._db, enrollment_id=enrollment_id, period=period):
+            return (
+                0,
+                0,
+                0,
+                str(prior_consumed.get("snapshot_id")),
+                None,
+                _tuition_line_description(period, None),
+            )
+        # Priced, then the invoice write never happened (no parent yet, a
+        # failed write, a cancelled request). Charge the frozen figure instead
+        # of reading the month as paid: with first-month billing at creation
+        # this is no longer a near-unreachable path.
+        return _frozen_first_month_charge(prior_consumed, period=period, policy=policy, mdc=mdc)
 
     # First-month proration. Net is prorated AFTER the discount (the proration
     # policy already subtracts discount_cents before prorating); gross is the same
@@ -1924,11 +2140,174 @@ async def monthly_skip_reason(
     return None
 
 
-async def _existing_period_invoice_id(db: Any, *, enrollment_id: str, period: str) -> str | None:
+async def _any_period_invoice_exists(db: Any, *, enrollment_id: str, period: str) -> bool:
+    """True iff ``enrollment_id`` holds a tuition invoice for ``period`` in ANY
+    status, void included: a voided first month stays uncharged. A blank draft
+    or a gear-only invoice is not one (G1/G3)."""
+    return (
+        await _first_tuition_invoice_id(
+            db,
+            {
+                "academy_id": current_academy_id(),
+                "enrollment_id": enrollment_id,
+                "period": period,
+                "is_deleted": {"$ne": True},
+                "source_type": {"$ne": MOVE_SOURCE_TYPE},
+            },
+        )
+        is not None
+    )
+
+
+async def _first_tuition_invoice_id(
+    db: Any, query: Mapping[str, Any], *, blank_claims: bool = False
+) -> str | None:
+    """The newest invoice matching ``query`` that bills tuition, or ``None``.
+
+    A gear-only invoice never does (G3: it used to read as "this month is
+    billed", so the family was never charged tuition). A blank $0 draft does
+    only with ``blank_claims``: the monthly run must not bill a month an admin
+    opened an empty draft for, to fill in by hand (#723), but that draft must
+    neither zero a first month nor hide the row from the unbilled count.
+    """
+    academy_id = current_academy_id()
+    async for invoice_doc in db["invoices"].find(
+        dict(query),
+        {"invoice_id": 1, "total_cents": 1},
+        sort=[("created_at", -1), ("invoice_id", -1)],
+    ):
+        invoice_id = str(invoice_doc.get("invoice_id") or "")
+        line_types = [
+            str(line.get("line_type") or "")
+            async for line in db["invoice_lines"].find(
+                {"academy_id": academy_id, "invoice_id": invoice_id}, {"line_type": 1}
+            )
+        ]
+        total_cents = int(invoice_doc.get("total_cents") or 0)
+        if invoice_holds_tuition(line_types, total_cents=total_cents) or (
+            blank_claims and not line_types and total_cents == 0
+        ):
+            return invoice_id
+    return None
+
+
+def _frozen_first_month_charge(
+    snapshot: Mapping[str, Any],
+    *,
+    period: str,
+    policy: TuitionDiscount | None,
+    mdc: int,
+) -> tuple[int, int, int, str | None, TuitionDiscount | None, str]:
+    """The charge tuple a CONSUMED first-month snapshot already priced."""
+    net = int(snapshot.get("final_amount_cents") or 0)
+    gross = net
+    billable, _, denominator = str(snapshot.get("proration_ratio") or "").partition("/")
+    if billable.isdigit() and denominator.isdigit() and int(denominator) > 0:
+        price = int(snapshot.get("monthly_price_cents") or 0)
+        # Half-up, like the proration policy.
+        gross = max((2 * price * int(billable) + int(denominator)) // (2 * int(denominator)), net)
+    try:
+        frozen = BillingCalculationSnapshot(**{k: v for k, v in snapshot.items() if k != "_id"})
+        description = _tuition_line_description(period, frozen)
+    except ValidationError:
+        description = _tuition_line_description(period, None)
+    return (
+        gross,
+        gross - net,
+        net,
+        str(snapshot.get("snapshot_id")),
+        policy if mdc > 0 and gross > net else None,
+        description,
+    )
+
+
+async def _other_enrollment_billed(
+    db: Any, *, enrollment: Mapping[str, Any], enrollment_id: str, period: str
+) -> bool:
+    """True iff the same student already holds a live tuition invoice for
+    ``period`` in the same class under ANOTHER enrollment (dropped by mistake
+    and re-added: the cancel kept that month payable)."""
+    student_id = str(enrollment.get("student_id") or "")
+    session_id = str(enrollment.get("session_id") or "")
+    if not student_id or not session_id:
+        return False
+    academy_id = current_academy_id()
+    siblings = [
+        str(doc.get("enrollment_id"))
+        async for doc in db["enrollments"].find(
+            {
+                "academy_id": academy_id,
+                "student_id": student_id,
+                "session_id": session_id,
+                "enrollment_id": {"$ne": enrollment_id},
+            },
+            {"enrollment_id": 1},
+        )
+        if doc.get("enrollment_id")
+    ]
+    for other in siblings:
+        if await _existing_period_invoice_id(db, enrollment_id=other, period=period):
+            return True
+    return False
+
+
+#: Checkout payment statuses that mean the first month was paid.
+_CHECKOUT_PAID_STATUSES = ("succeeded", "paid", "partially_refunded")
+
+
+async def _checkout_paid_period(
+    db: Any, *, enrollment: Mapping[str, Any], student_doc: Mapping[str, Any] | None, period: str
+) -> bool:
+    """True iff the family paid ``period`` for this class at checkout.
+
+    A checkout payment carries no enrollment_id (#506), so the generator's
+    enrollment-keyed dedupe cannot see it. A registration that was waitlisted
+    keeps its payment and becomes a plain row on offer confirm, with no
+    skip_periods. Conservative on purpose: a second child of the same parent in
+    the same class is also left to the billing_day run.
+    """
+    parent_id = resolved_parent_id(enrollment, student_doc)
+    session_id = str(enrollment.get("session_id") or "")
+    if not parent_id or not session_id:
+        return False
+    academy_id = current_academy_id()
+    # New checkout payments are ledger-native (Phase 5); older ones sit in
+    # the legacy collection.
+    for collection in ("ledger_payments", "payments"):
+        async for payment in db[collection].find(
+            {
+                "academy_id": academy_id,
+                "parent_id": parent_id,
+                "session_id": session_id,
+                "status": {"$in": list(_CHECKOUT_PAID_STATUSES)},
+                "calculation_snapshot_id": {"$nin": [None, ""]},
+            },
+            {"calculation_snapshot_id": 1},
+        ):
+            snapshot = await db["billing_calculation_snapshots"].find_one(
+                {
+                    "academy_id": academy_id,
+                    "snapshot_id": payment.get("calculation_snapshot_id"),
+                    "billing_period_label": period,
+                },
+                {"_id": 1},
+            )
+            if snapshot is not None:
+                return True
+    return False
+
+
+async def _existing_period_invoice_id(
+    db: Any, *, enrollment_id: str, period: str, blank_claims: bool = True
+) -> str | None:
     """The month's tuition invoice under any id (monthly, "Bill this month",
-    checkout first month), or ``None``. Void invoices do not count."""
-    invoice_doc = await db["invoices"].find_one(
-        {
+    checkout first month), or ``None``. Void invoices do not count, nor does a
+    gear-only invoice (G3); a blank draft counts unless ``blank_claims`` is
+    off (see ``_first_tuition_invoice_id``)."""
+    return await _first_tuition_invoice_id(
+        db,
+        blank_claims=blank_claims,
+        query={
             "academy_id": current_academy_id(),
             "enrollment_id": enrollment_id,
             "period": period,
@@ -1941,11 +2320,7 @@ async def _existing_period_invoice_id(db: Any, *, enrollment_id: str, period: st
             # invoice still missing.
             "source_type": {"$ne": MOVE_SOURCE_TYPE},
         },
-        sort=[("created_at", -1), ("invoice_id", -1)],
     )
-    if invoice_doc is None:
-        return None
-    return str(invoice_doc.get("invoice_id") or "")
 
 
 def resolved_parent_id(enrollment: Mapping[str, Any], student: Mapping[str, Any] | None) -> str:
@@ -2563,6 +2938,8 @@ def _prorated_gross(
         billing_start_at=billing_start,
         calculated_at=now,
         calculated_by="SYSTEM",
+        # An invoice counts from the join date, not from when it runs (G2).
+        count_from_billing_start=True,
     )
     return raw.final_amount_cents
 
@@ -2587,6 +2964,8 @@ def _build_proration_snapshot_for_first_month(
         billing_start_at=billing_start,
         calculated_at=now,
         calculated_by="SYSTEM",
+        # An invoice counts from the join date, not from when it runs (G2).
+        count_from_billing_start=True,
     )
     return raw.model_copy(update={"snapshot_id": snapshot_id, "status": "CONSUMED"})
 

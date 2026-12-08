@@ -201,7 +201,17 @@ class FirstMonthProrationPolicy:
         billing_start_at: datetime,
         calculated_at: datetime,
         calculated_by: str,
+        count_from_billing_start: bool = False,
     ) -> BillingCalculationSnapshot:
+        """Price the classes of ``period`` from ``billing_start_at`` on.
+
+        A parent's live checkout quote (the default) also drops classes
+        already behind ``calculated_at`` or inside the same-day cutoff: they
+        pay only for what is still ahead. An invoice (``count_from_billing_start``)
+        counts every class from the join date, whenever it is calculated:
+        measured from run time, a Dec 2 joiner billed on Dec 15 paid half the
+        month and on Dec 29 nothing (G2).
+        """
         eligible = [
             occurrence
             for occurrence in sorted(occurrences, key=lambda o: o.occurrence_id)
@@ -217,6 +227,9 @@ class FirstMonthProrationPolicy:
                 continue
             if occurrence.start_at < billing_start_at:
                 excluded[occurrence.occurrence_id] = "BEFORE_BILLING_START"
+                continue
+            if count_from_billing_start:
+                included.append(occurrence.occurrence_id)
                 continue
             if occurrence.start_at < calculated_at:
                 excluded[occurrence.occurrence_id] = "ELAPSED_BEFORE_ENROLLMENT"

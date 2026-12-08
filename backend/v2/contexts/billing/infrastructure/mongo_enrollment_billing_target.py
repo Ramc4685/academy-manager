@@ -21,13 +21,16 @@ from backend.v2.contexts.billing.application.use_cases.bill_enrollment_period im
 )
 from backend.v2.contexts.billing.domain.tuition_discount import display_label
 from backend.v2.contexts.billing.infrastructure.mongo_monthly_billing import (
+    monthly_skip_reason,
     resolve_monthly_charge,
     resolved_parent_id,
 )
 from backend.v2.contexts.billing.infrastructure.mongo_payment_repo import (
     MongoPaymentRepository,
 )
+from backend.v2.shared.billing_type import is_not_billed
 from backend.v2.shared.tenancy import current_academy_id
+from backend.v2.shared.time import academy_timezone_lookup, resolve_session_doc_timezone
 
 
 class MongoEnrollmentBillingTargetReader:
@@ -128,6 +131,23 @@ class MongoEnrollmentBillingTargetReader:
                 "session_id": str(enrollment.get("session_id") or ""),
             }
         )
+        # Same skips as the monthly run, checked before pricing (pricing stamps a
+        # snapshot): a Not billed row, a paused or deferred month, a cancelling
+        # row, or a month in skip_periods (a checkout-paid first month) is not
+        # billed by "Bill this month" either.
+        if is_not_billed(enrollment):
+            return base
+        timezone_name = await resolve_session_doc_timezone(
+            academy_timezone_lookup(self._db), session or {"academy_id": academy_id}
+        )
+        if await monthly_skip_reason(
+            self._db,
+            enrollment=enrollment,
+            period=period,
+            today=self._now().date(),
+            academy_timezone=timezone_name,
+        ):
+            return base
         (
             gross_cents,
             discount_cents,

@@ -26,6 +26,24 @@ class GenerateMonthlyPaymentsCommand(BaseModel):
     period: str = Field(pattern=r"^\d{4}-\d{2}$")
     # S40: who pressed Generate monthly; None for the scheduler.
     actor_id: str | None = None
+    #: First-month billing: bill only enrollments CREATED in ``period`` (the
+    #: daily catch-up sweep), optionally just these ids (billing at creation).
+    #: The billing_day run bills each period once, so without this a family
+    #: added after billing_day was first charged the following month.
+    new_enrollments_only: bool = False
+    enrollment_ids: tuple[str, ...] | None = None
+
+
+class NewEnrollmentScope(BaseModel):
+    """Limit a monthly run to enrollments created inside the period.
+
+    ``enrollment_ids`` narrows it further to the rows just created. A
+    registration whose first month is the checkout month is never billed by a
+    scoped run: checkout already charged it (or quoted it at $0).
+    """
+
+    model_config = {"frozen": True}
+    enrollment_ids: tuple[str, ...] | None = None
 
 
 class MonthlyGenerationSkippedDetail(BaseModel):
@@ -54,6 +72,9 @@ class GenerateMonthlyPaymentsResult(BaseModel):
     repaired_orphan_keys: int = 0
     repaired_partial_invoices: int = 0
     failed_repair: int = 0
+    # G4: enrollments whose billing raised; logged with the enrollment id.
+    # The scheduler leaves the period unrecorded so the next run retries them.
+    failed_rows: int = 0
     # Keys an operator reviewed and accepted, which this run left alone (#599).
     skipped_reviewed: int = 0
     skipped_details: list[MonthlyGenerationSkippedDetail] = Field(default_factory=list)
@@ -97,7 +118,9 @@ class UndoPaymentPaidCommand(BaseModel):
 
 
 class AdminPaymentOperationsPort(Protocol):
-    async def generate_monthly_payments(self, period: str) -> GenerateMonthlyPaymentsResult: ...
+    async def generate_monthly_payments(
+        self, period: str, *, scope: NewEnrollmentScope | None = None
+    ) -> GenerateMonthlyPaymentsResult: ...
     async def mark_payment_paid(
         self,
         payment_id: str,
@@ -150,7 +173,12 @@ class GenerateMonthlyPayments:
         self._audit = audit
 
     async def execute(self, cmd: GenerateMonthlyPaymentsCommand) -> GenerateMonthlyPaymentsResult:
-        result = await self._payments.generate_monthly_payments(cmd.period)
+        if cmd.new_enrollments_only or cmd.enrollment_ids is not None:
+            result = await self._payments.generate_monthly_payments(
+                cmd.period, scope=NewEnrollmentScope(enrollment_ids=cmd.enrollment_ids)
+            )
+        else:
+            result = await self._payments.generate_monthly_payments(cmd.period)
         # A staff run is always recorded; the daily scheduler only when it billed
         # something, so a quiet day does not fill the trail.
         if cmd.actor_id is not None or result.created > 0:
@@ -160,7 +188,12 @@ class GenerateMonthlyPayments:
                 action="monthly_invoices_generated",
                 entity_type="billing_period",
                 entity_id=cmd.period,
-                metadata={"created": result.created, "skipped_existing": result.skipped_existing},
+                metadata={
+                    "created": result.created,
+                    "skipped_existing": result.skipped_existing,
+                    "new_enrollments_only": cmd.new_enrollments_only
+                    or cmd.enrollment_ids is not None,
+                },
             )
         if self._notify_minted is not None and result.created > 0:
             try:

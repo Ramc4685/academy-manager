@@ -1100,12 +1100,18 @@ class EditRosterAdd:
                     full_name=cmd.full_name,
                 )
             )
+            # First-month billing: ``created_at`` prorates the first month
+            # and lets the scheduler's daily sweep invoice a row added after
+            # billing_day (the next morning, so a comp seat can be marked Not
+            # billed first). Not ``enrolled_at``: that hides the student from
+            # a class that already ended today, which a walk-in needs.
             enrollment = Enrollment(
                 enrollment_id=str(new_ulid()),
                 academy_id=academy_id,
                 session_id=cmd.session_id,
                 student_id=cmd.student_id,
                 status="active",
+                created_at=self._now(),
             )
             await self._enrollments.create(enrollment)
         except DuplicateKeyError as exc:
@@ -2497,6 +2503,9 @@ class ResumeEnrollment:
         if self._waitlist is not None:
             await self._waitlist.remove_waiting_for_session_student(e.session_id, e.student_id)
         now = self._now()
+        # G5: paused on billing day, the month went unbilled; the daily
+        # billing sweep bills the rest of it from this stamp.
+        await self._enrollments.set_resumed_at(e.enrollment_id, now)
         await _record_lifecycle_event(
             self._enrollment_events,
             academy_id=e.academy_id,

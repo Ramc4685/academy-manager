@@ -305,12 +305,17 @@ class ConfirmWaitlistOffer:
             else:
                 # No further seat arithmetic: the offer held this seat since
                 # PromoteFromWaitlist reserved it, or _take_seat just took it.
+                # First-month billing: ``created_at`` prorates the first
+                # month and lets the daily sweep find a row added after
+                # billing_day. Not ``enrolled_at``, which hides the student
+                # from a class that already ended today.
                 enrollment = Enrollment(
                     enrollment_id=str(new_ulid()),
                     academy_id=academy_id,
                     session_id=entry.session_id,
                     student_id=entry.student_id,
                     status="active",
+                    created_at=now,
                 )
                 await self._enrollments.create(enrollment)
         except BaseException:

@@ -63,6 +63,7 @@ class FakeEnrollments:
     rows: dict[str, Enrollment]
     statuses: list[tuple[str, str]] = field(default_factory=list)
     moves: list[tuple[str, str]] = field(default_factory=list)
+    resumed_at: dict[str, datetime] = field(default_factory=dict)
 
     async def create(self, enrollment: Enrollment) -> None:
         self.rows[enrollment.enrollment_id] = enrollment
@@ -73,6 +74,9 @@ class FakeEnrollments:
     async def update_status(self, enrollment_id: str, status: str) -> None:
         self.statuses.append((enrollment_id, status))
         self.rows[enrollment_id] = self.rows[enrollment_id].model_copy(update={"status": status})
+
+    async def set_resumed_at(self, enrollment_id: str, resumed_at: datetime) -> None:
+        self.resumed_at[enrollment_id] = resumed_at
 
     async def update_session(
         self, enrollment_id: str, session_id: str, *, expected_session_id: str | None = None
