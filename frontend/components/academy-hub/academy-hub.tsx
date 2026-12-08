@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 
-import { AcademyMark } from "@/components/ds/academy-mark";
+import { AcademyMark, Button, Card, EmptyState, ErrorNotice } from "@/components/ds";
 import { BrandLockup } from "@/components/marketing/brand-lockup";
 import { searchAcademyDirectory, type DirectoryAcademy } from "@/lib/api/academy-directory";
 import {
@@ -18,6 +18,8 @@ import { queryKeys } from "@/lib/query/keys";
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 250;
+/** The directory API's own limit on `q`. */
+const SEARCH_MAX_CHARS = 64;
 /** Long enough to read "Opening…" and press "Choose another academy". */
 const AUTO_OPEN_DELAY_MS = 1500;
 
@@ -58,9 +60,10 @@ export function AcademyHub() {
       searchAcademyDirectory({ q: debouncedQuery, limit: PAGE_SIZE, cursor: pageParam }),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+    // Keep the last results on screen while a new search loads, so the list doesn't flicker.
+    placeholderData: keepPreviousData,
   });
   const academies = directory.data?.pages.flatMap((p) => p.items) ?? [];
-  const directoryHosts = academies.map((a) => a.host);
 
   useEffect(() => {
     const stored = readLastAcademy(storage());
@@ -69,7 +72,8 @@ export function AcademyHub() {
     const target = stored ? academyLoginUrl(stored.host) : null;
     if (!stored?.autoOpen || switching || !target) return;
     setAutoOpening(true);
-    autoTimer.current = window.setTimeout(() => window.location.assign(target), AUTO_OPEN_DELAY_MS);
+    // replace, so Back from the academy returns past the hub instead of re-forwarding.
+    autoTimer.current = window.setTimeout(() => window.location.replace(target), AUTO_OPEN_DELAY_MS);
     return () => {
       if (autoTimer.current !== null) window.clearTimeout(autoTimer.current);
     };
@@ -99,7 +103,7 @@ export function AcademyHub() {
   }
 
   function open(host: string, name: string, autoOpen = rememberChoice) {
-    const target = academyLoginUrl(host, directoryHosts);
+    const target = academyLoginUrl(host);
     if (!target) return;
     writeLastAcademy(storage(), { host, name, autoOpen });
     window.location.assign(target);
@@ -108,22 +112,22 @@ export function AcademyHub() {
   if (autoOpening && last) {
     return (
       <HubShell>
-        <section
-          data-testid="hub-auto-open"
-          aria-live="polite"
-          className="rounded-xl border border-rally-line bg-white p-6 text-center shadow-sm"
-        >
-          <p className="text-sm text-rally-muted">Opening</p>
-          <p className="mt-1 font-display text-xl font-bold text-rally-ink">{last.name}</p>
-          <button
-            type="button"
+        <Card data-testid="hub-auto-open" className="text-center shadow-sm">
+          <div aria-live="polite">
+            <p className="text-sm text-rally-muted">Opening</p>
+            <p className="mt-1 font-display text-xl font-bold text-rally-ink">{last.name}</p>
+            <p className="text-sm text-rally-muted">{last.host}</p>
+          </div>
+          <Button
+            variant="secondary"
+            size="lg"
             data-testid="hub-auto-open-cancel"
             onClick={cancelAutoOpen}
-            className="mt-5 inline-flex min-h-touch items-center justify-center rounded-md border border-rally-line bg-white px-4 text-sm font-semibold text-rally-ink hover:bg-rally-paper"
+            className="mt-5"
           >
             Choose another academy
-          </button>
-        </section>
+          </Button>
+        </Card>
       </HubShell>
     );
   }
@@ -131,10 +135,7 @@ export function AcademyHub() {
   return (
     <HubShell>
       {last && (
-        <section
-          data-testid="hub-last-academy"
-          className="rounded-xl border border-rally-line bg-white p-4 shadow-sm"
-        >
+        <Card p={16} data-testid="hub-last-academy" className="shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-wide text-rally-muted">Last used</p>
           <div className="mt-2 flex items-center gap-3">
             <button
@@ -143,16 +144,11 @@ export function AcademyHub() {
               className="flex min-h-touch min-w-0 flex-1 items-center gap-3 rounded-md text-left"
             >
               <AcademyMark name={last.name} size={40} />
-              <span className="min-w-0 truncate font-semibold text-rally-ink">{last.name}</span>
+              <AcademyName name={last.name} host={last.host} />
             </button>
-            <button
-              type="button"
-              data-testid="hub-forget-last"
-              onClick={forgetLast}
-              className="min-h-touch shrink-0 rounded-md px-3 text-sm text-rally-muted hover:bg-rally-paper"
-            >
+            <Button variant="ghost" size="lg" data-testid="hub-forget-last" onClick={forgetLast}>
               Forget
-            </button>
+            </Button>
           </div>
           <label className="mt-3 flex min-h-touch items-center gap-2 text-sm text-rally-ink">
             <input
@@ -164,10 +160,10 @@ export function AcademyHub() {
             />
             Open this academy automatically
           </label>
-        </section>
+        </Card>
       )}
 
-      <section className="rounded-xl border border-rally-line bg-white p-4 shadow-sm">
+      <Card p={16} className="shadow-sm">
         <label htmlFor="hub-search" className="font-display text-lg font-bold text-rally-ink">
           Find your academy
         </label>
@@ -176,26 +172,30 @@ export function AcademyHub() {
           type="search"
           data-testid="hub-search"
           autoComplete="off"
+          maxLength={SEARCH_MAX_CHARS}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Academy name or city"
+          placeholder="Academy name"
           className="mt-3 block min-h-touch w-full rounded-md border border-rally-line px-3 text-base text-rally-ink focus:outline-none focus:ring-2 focus:ring-rally-cobalt-600"
         />
         <DirectoryResults
           academies={academies}
           status={directory.status}
+          retrying={directory.isRefetching}
           onRetry={() => void directory.refetch()}
           onOpen={(a) => open(a.host, a.name)}
         />
         {directory.hasNextPage && (
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="lg"
+            full
             onClick={() => void directory.fetchNextPage()}
             disabled={directory.isFetchingNextPage}
-            className="mt-3 min-h-touch w-full rounded-md border border-rally-line text-sm font-semibold text-rally-ink hover:bg-rally-paper disabled:opacity-60"
+            className="mt-3"
           >
             {directory.isFetchingNextPage ? "Loading…" : "Show more"}
-          </button>
+          </Button>
         )}
         <label className="mt-3 flex min-h-touch items-center gap-2 text-sm text-rally-muted">
           <input
@@ -207,7 +207,7 @@ export function AcademyHub() {
           />
           Open my academy automatically next time
         </label>
-      </section>
+      </Card>
 
       <section
         data-testid="hub-demo-card"
@@ -226,7 +226,7 @@ export function AcademyHub() {
         </a>
       </section>
 
-      <InviteLinkForm directoryHosts={directoryHosts} />
+      <InviteLinkForm />
     </HubShell>
   );
 }
@@ -243,32 +243,46 @@ function HubShell({ children }: { children: ReactNode }) {
   );
 }
 
+/** Name with the host under it, so a look-alike academy name can't pass for the real one. */
+function AcademyName({ name, host }: { name: string; host: string }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block truncate font-semibold text-rally-ink">{name}</span>
+      <span className="block truncate text-sm text-rally-muted">{host}</span>
+    </span>
+  );
+}
+
 interface DirectoryResultsProps {
   academies: DirectoryAcademy[];
   status: "pending" | "error" | "success";
+  retrying: boolean;
   onRetry: () => void;
   onOpen: (academy: DirectoryAcademy) => void;
 }
 
-function DirectoryResults({ academies, status, onRetry, onOpen }: DirectoryResultsProps) {
+function DirectoryResults({ academies, status, retrying, onRetry, onOpen }: DirectoryResultsProps) {
   if (status === "pending") {
     return <p className="mt-4 text-sm text-rally-muted">Loading academies…</p>;
   }
   if (status === "error") {
     return (
-      <div className="mt-4 text-sm text-rally-ink" role="alert">
-        We couldn&apos;t load the academy list.{" "}
-        <button type="button" onClick={onRetry} className="font-semibold text-rally-cobalt-600 underline">
-          Try again
-        </button>
-      </div>
+      <ErrorNotice
+        className="mt-4"
+        message="We couldn't load the academy list."
+        onRetry={onRetry}
+        retrying={retrying}
+      />
     );
   }
   if (academies.length === 0) {
     return (
-      <p data-testid="hub-no-results" className="mt-4 text-sm text-rally-muted">
-        No academy matches that search. Ask your academy for an invite link.
-      </p>
+      <EmptyState
+        compact
+        data-testid="hub-no-results"
+        title="No academy matches that search"
+        description="Ask your academy for an invite link."
+      />
     );
   }
   return (
@@ -282,14 +296,7 @@ function DirectoryResults({ academies, status, onRetry, onOpen }: DirectoryResul
             className="flex min-h-touch w-full items-center gap-3 py-3 text-left hover:bg-rally-paper"
           >
             <AcademyMark name={academy.name} logoUrl={academy.logo_url} size={40} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-semibold text-rally-ink">{academy.name}</span>
-              {(academy.city || academy.sport) && (
-                <span className="block truncate text-sm text-rally-muted">
-                  {[academy.sport, academy.city].filter(Boolean).join(" · ")}
-                </span>
-              )}
-            </span>
+            <AcademyName name={academy.name} host={academy.host} />
             <span aria-hidden="true" className="text-rally-muted">
               ›
             </span>
@@ -300,14 +307,14 @@ function DirectoryResults({ academies, status, onRetry, onOpen }: DirectoryResul
   );
 }
 
-function InviteLinkForm({ directoryHosts }: { directoryHosts: string[] }) {
+function InviteLinkForm() {
   const [expanded, setExpanded] = useState(false);
   const [link, setLink] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   function submit(e: SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
-    const url = safeAcademyUrl(link, directoryHosts);
+    const url = safeAcademyUrl(link);
     if (!url) {
       setError("That isn't a CourtMastr academy link. Check the link in your invite email.");
       return;
@@ -329,42 +336,41 @@ function InviteLinkForm({ directoryHosts }: { directoryHosts: string[] }) {
   }
 
   return (
-    <form
-      noValidate
-      onSubmit={submit}
-      data-testid="hub-invite-form"
-      className="rounded-xl border border-rally-line bg-white p-4 shadow-sm"
-    >
-      <label htmlFor="hub-invite-link" className="font-semibold text-rally-ink">
-        Paste your invite link
-      </label>
-      <input
-        id="hub-invite-link"
-        type="url"
-        inputMode="url"
-        autoComplete="off"
-        data-testid="hub-invite-input"
-        value={link}
-        onChange={(e) => {
-          setLink(e.target.value);
-          setError(null);
-        }}
-        placeholder="https://your-academy.courtmastr.com/…"
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? "hub-invite-error" : undefined}
-        className="mt-2 block min-h-touch w-full rounded-md border border-rally-line px-3 text-base text-rally-ink focus:outline-none focus:ring-2 focus:ring-rally-cobalt-600"
-      />
-      {error && (
-        <p id="hub-invite-error" data-testid="hub-invite-error" role="alert" className="mt-2 text-sm text-red-700">
-          {error}
-        </p>
-      )}
-      <button
-        type="submit"
-        className="mt-3 min-h-touch w-full rounded-md bg-rally-cobalt-600 text-sm font-semibold text-white hover:bg-rally-cobalt-700"
-      >
-        Open invite
-      </button>
-    </form>
+    <Card p={16} className="shadow-sm">
+      <form noValidate onSubmit={submit} data-testid="hub-invite-form">
+        <label htmlFor="hub-invite-link" className="font-semibold text-rally-ink">
+          Paste your invite link
+        </label>
+        <input
+          id="hub-invite-link"
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          data-testid="hub-invite-input"
+          value={link}
+          onChange={(e) => {
+            setLink(e.target.value);
+            setError(null);
+          }}
+          placeholder="https://your-academy.courtmastr.com/…"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "hub-invite-error" : undefined}
+          className="mt-2 block min-h-touch w-full rounded-md border border-rally-line px-3 text-base text-rally-ink focus:outline-none focus:ring-2 focus:ring-rally-cobalt-600"
+        />
+        {error && (
+          <p
+            id="hub-invite-error"
+            data-testid="hub-invite-error"
+            role="alert"
+            className="mt-2 text-sm text-status-red-800"
+          >
+            {error}
+          </p>
+        )}
+        <Button type="submit" size="lg" full className="mt-3">
+          Open invite
+        </Button>
+      </form>
+    </Card>
   );
 }

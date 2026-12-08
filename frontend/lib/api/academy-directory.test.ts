@@ -18,12 +18,17 @@ describe("directoryPath", () => {
 
 describe("mock directory", () => {
   it("lists BLNO and Demo, and every host is an allowed target", () => {
-    expect(searchMockDirectory({}).items.map((a) => a.slug)).toEqual(["blno", "demo"]);
-    for (const academy of MOCK_DIRECTORY) expect(academyLoginUrl(academy.host)).not.toBeNull();
+    expect(searchMockDirectory({}).items.map((a) => a.slug)).toEqual(["blno", "demo-academy"]);
+    for (const academy of MOCK_DIRECTORY) {
+      expect(academy.host).toBe(`${academy.slug}.courtmastr.com`);
+      expect(academyLoginUrl(academy.host)).not.toBeNull();
+    }
   });
 
-  it("filters by name or city", () => {
-    expect(searchMockDirectory({ q: "bloomington" }).items.map((a) => a.slug)).toEqual(["blno"]);
+  it("filters by name or slug only, like the backend", () => {
+    expect(searchMockDirectory({ q: "BLNO acad" }).items.map((a) => a.slug)).toEqual(["blno"]);
+    expect(searchMockDirectory({ q: "demo-academy" }).items.map((a) => a.slug)).toEqual(["demo-academy"]);
+    expect(searchMockDirectory({ q: "bloomington" }).items).toEqual([]);
     expect(searchMockDirectory({ q: "nothing-matches" }).items).toEqual([]);
   });
 });

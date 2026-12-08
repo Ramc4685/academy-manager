@@ -17,12 +17,6 @@ describe("safeAcademyUrl", () => {
     expect(safeAcademyUrl(raw)).not.toBeNull();
   });
 
-  it("accepts a directory host outside courtmastr.com", () => {
-    expect(safeAcademyUrl("https://club.example.org/login", ["club.example.org"])?.hostname).toBe(
-      "club.example.org",
-    );
-  });
-
   it.each([
     ["path trick", "https://evil.com/.courtmastr.com"],
     ["suffix trick", "https://courtmastr.com.evil.com/login"],
@@ -45,6 +39,7 @@ describe("safeAcademyUrl", () => {
     ["IP address", "https://127.0.0.1/"],
     ["leading whitespace scheme", " javascript:alert(1)"],
     ["empty", ""],
+    ["custom domain", "https://club.example.org/login"],
   ])("rejects %s", (_label, raw) => {
     expect(safeAcademyUrl(raw)).toBeNull();
   });
@@ -54,10 +49,6 @@ describe("safeAcademyUrl", () => {
     expect(safeAcademyUrl({ toString: () => "https://blno.courtmastr.com" })).toBeNull();
   });
 
-  it("does not let a hostile directory host widen the rule by substring", () => {
-    expect(safeAcademyUrl("https://evil.com/", ["evil.com.courtmastr.com"])).toBeNull();
-    expect(safeAcademyUrl("https://evil.com/", [""])).toBeNull();
-  });
 });
 
 describe("isCourtmastrSubdomain", () => {
@@ -81,6 +72,11 @@ describe("academyLoginUrl", () => {
     expect(academyLoginUrl("evil.com#.courtmastr.com")).toBeNull();
     expect(academyLoginUrl("evil.com?.courtmastr.com")).toBeNull();
     expect(academyLoginUrl("x.courtmastr.com@evil.com")).toBeNull();
+  });
+
+  it("refuses a host that smuggles a query or fragment", () => {
+    expect(academyLoginUrl("blno.courtmastr.com/login?next=//evil.com")).toBeNull();
+    expect(academyLoginUrl("blno.courtmastr.com/login#x")).toBeNull();
   });
 });
 
@@ -107,6 +103,11 @@ describe("last academy storage", () => {
   it("drops a tampered host and junk", () => {
     const s = memoryStorage();
     s.setItem("cm.hub.lastAcademy", JSON.stringify({ host: "evil.com", name: "x", autoOpen: true }));
+    expect(readLastAcademy(s)).toBeNull();
+    s.setItem(
+      "cm.hub.lastAcademy",
+      JSON.stringify({ host: "a.b.courtmastr.com", name: "x", autoOpen: true }),
+    );
     expect(readLastAcademy(s)).toBeNull();
     s.setItem("cm.hub.lastAcademy", "{not json");
     expect(readLastAcademy(s)).toBeNull();

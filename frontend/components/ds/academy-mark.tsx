@@ -48,6 +48,10 @@ export function AcademyMark({
         height={size}
         referrerPolicy="no-referrer"
         onError={() => setFailedSrc(src)}
+        // A logo that failed before hydration never fires onError; catch it on mount.
+        ref={(el) => {
+          if (el?.complete && el.naturalWidth === 0) setFailedSrc(src);
+        }}
         className={className}
         style={{
           width: size,

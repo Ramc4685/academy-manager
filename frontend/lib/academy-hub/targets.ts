@@ -5,22 +5,17 @@
  * the hub for that academy's own host. Every forward target, whether typed,
  * pasted, read back from localStorage or returned by the directory, goes
  * through `safeAcademyUrl`: https only, no credentials or port, and a host
- * that is either in the directory's host list or exactly one DNS label under
- * `courtmastr.com`. Anything else is refused, so the hub is never an open
- * redirect.
+ * exactly one DNS label under `courtmastr.com` (the directory always returns
+ * `<slug>.courtmastr.com`). Anything else is refused, so the hub is never an
+ * open redirect.
  */
 
-export const PRODUCT_DOMAIN = "courtmastr.com";
+const PRODUCT_DOMAIN = "courtmastr.com";
 
-export const ACADEMY_HUB_URL =
-  process.env.NEXT_PUBLIC_ACADEMY_HUB_URL ?? `https://academy.${PRODUCT_DOMAIN}/app`;
+export const ACADEMY_HUB_URL = `https://academy.${PRODUCT_DOMAIN}/app`;
 
 /** The hub with auto-forward off: the "Switch academy" links land here. */
-export const ACADEMY_HUB_SWITCH_URL = (() => {
-  const url = new URL(ACADEMY_HUB_URL);
-  url.searchParams.set("switch", "1");
-  return url.toString();
-})();
+export const ACADEMY_HUB_SWITCH_URL = `${ACADEMY_HUB_URL}?switch=1`;
 
 /**
  * Query flag the hub adds to an academy's login URL. Login treats it like
@@ -35,22 +30,14 @@ export const DEMO_ACADEMY_HOST = `demo-academy.${PRODUCT_DOMAIN}`;
 const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const PRODUCT_SUFFIX = `.${PRODUCT_DOMAIN}`;
 
-/** A bare lower-case hostname: dot-separated DNS labels, no port, no trailing dot. */
-export function isPlainHostname(host: string): boolean {
-  return host.length <= 253 && host.split(".").length >= 2 && host.split(".").every((l) => DNS_LABEL.test(l));
-}
-
-/** `blno-academy.courtmastr.com` yes; `a.b.courtmastr.com`, `courtmastr.com.evil.com` no. */
+/** `blno.courtmastr.com` yes; `a.b.courtmastr.com`, `courtmastr.com.evil.com` no. */
 export function isCourtmastrSubdomain(host: string): boolean {
   if (!host.endsWith(PRODUCT_SUFFIX)) return false;
   return DNS_LABEL.test(host.slice(0, -PRODUCT_SUFFIX.length));
 }
 
-/**
- * The parsed URL when `raw` is a safe academy target, otherwise null.
- * `allowedHosts` is the directory's `host` list (custom domains live there).
- */
-export function safeAcademyUrl(raw: unknown, allowedHosts: readonly string[] = []): URL | null {
+/** The parsed URL when `raw` is a safe academy target, otherwise null. */
+export function safeAcademyUrl(raw: unknown): URL | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   // Rejects relative and protocol-relative URLs and every other scheme before parsing.
@@ -62,16 +49,13 @@ export function safeAcademyUrl(raw: unknown, allowedHosts: readonly string[] = [
     return null;
   }
   if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
-  const host = url.hostname;
-  if (!isPlainHostname(host)) return null;
-  const allowed = allowedHosts.some((h) => typeof h === "string" && h.trim().toLowerCase() === host);
-  return allowed || isCourtmastrSubdomain(host) ? url : null;
+  return isCourtmastrSubdomain(url.hostname) ? url : null;
 }
 
 /** The academy's sign-in page (hub-flagged), or null when the host is not an allowed target. */
-export function academyLoginUrl(host: string, allowedHosts: readonly string[] = []): string | null {
-  const url = safeAcademyUrl(`https://${host}/login`, allowedHosts);
-  if (!url || url.pathname !== "/login") return null;
+export function academyLoginUrl(host: string): string | null {
+  const url = safeAcademyUrl(`https://${host}/login`);
+  if (!url || url.pathname !== "/login" || url.search || url.hash) return null;
   url.searchParams.set(FROM_HUB_PARAM, FROM_HUB_VALUE);
   return url.toString();
 }
@@ -92,9 +76,7 @@ export function readLastAcademy(storage: Pick<Storage, "getItem"> | undefined): 
     const parsed: unknown = JSON.parse(storage?.getItem(LAST_ACADEMY_KEY) ?? "null");
     if (!parsed || typeof parsed !== "object") return null;
     const { host, name, autoOpen } = parsed as Record<string, unknown>;
-    // shortcut: a stored custom-domain host is not re-checked against the directory,
-    // so only *.courtmastr.com hosts survive a reload; widen once custom domains ship.
-    if (typeof host !== "string" || !academyLoginUrl(host)) return null;
+    if (typeof host !== "string" || !isCourtmastrSubdomain(host)) return null;
     return { host, name: typeof name === "string" && name ? name : host, autoOpen: autoOpen === true };
   } catch {
     return null;

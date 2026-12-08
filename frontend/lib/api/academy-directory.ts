@@ -30,23 +30,19 @@ export interface DirectoryQuery {
 // shortcut: mock until the backend directory endpoint merges; then set false.
 export const USE_DIRECTORY_MOCK = true;
 
+/** Lane A's rule: the host is always `<slug>.courtmastr.com`. */
+const mockAcademy = (slug: string, name: string, city: string | null): DirectoryAcademy => ({
+  slug,
+  name,
+  logo_url: null,
+  sport: "Badminton",
+  city,
+  host: `${slug}.courtmastr.com`,
+});
+
 export const MOCK_DIRECTORY: DirectoryAcademy[] = [
-  {
-    slug: "blno",
-    name: "BLNO Academy",
-    logo_url: null,
-    sport: "Badminton",
-    city: "Bloomington, IL",
-    host: "blno-academy.courtmastr.com",
-  },
-  {
-    slug: "demo",
-    name: "Demo Academy",
-    logo_url: null,
-    sport: "Badminton",
-    city: null,
-    host: "demo-academy.courtmastr.com",
-  },
+  mockAcademy("blno", "BLNO Academy", "Bloomington, IL"),
+  mockAcademy("demo-academy", "Demo Academy", null),
 ];
 
 export function directoryPath({ q, limit, cursor }: DirectoryQuery): string {
@@ -60,8 +56,9 @@ export function directoryPath({ q, limit, cursor }: DirectoryQuery): string {
 
 export function searchMockDirectory({ q }: DirectoryQuery): DirectoryPage {
   const needle = (q ?? "").trim().toLowerCase();
+  // Like the backend: name and slug only, never city or sport.
   const items = MOCK_DIRECTORY.filter((a) =>
-    [a.name, a.city ?? "", a.sport ?? ""].some((field) => field.toLowerCase().includes(needle)),
+    [a.name, a.slug].some((field) => field.toLowerCase().includes(needle)),
   );
   return { items, next_cursor: null };
 }
