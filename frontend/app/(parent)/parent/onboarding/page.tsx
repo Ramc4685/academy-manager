@@ -51,7 +51,11 @@ import {
   resumeStep,
   type OnboardingStep,
 } from "@/lib/parent/onboarding-steps";
+import { currentUserIsAppleAccount } from "@/lib/auth/firebase";
 import {
+  appleNameSummary,
+  knownParentName,
+  reviewParentLabel,
   classLevelNote,
   dateOfBirthError,
   localIsoDate,
@@ -97,6 +101,9 @@ export default function OnboardingStepperPage() {
   const [step, setStep] = useState<Step>("parent");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Sign in with Apple: never require the name Apple supplied or the parent
+  // withheld (App Review Guideline 4). Known once the session has loaded.
+  const [appleAccount, setAppleAccount] = useState(false);
   const queryClient = useQueryClient();
   const sessionsQuery = useQuery({
     queryKey: ["parent", "sessions", "available"],
@@ -147,7 +154,9 @@ export default function OnboardingStepperPage() {
         // S02: "Finish registration" links here with the application to resume.
         const params = new URLSearchParams(window.location.search);
         let fresh = await startOnboarding(params.get("application"));
-        const first = resumeStep(fresh, params.get("step"));
+        const isApple = await currentUserIsAppleAccount();
+        setAppleAccount(isApple);
+        const first = resumeStep(fresh, params.get("step"), { parentNameOptional: isApple });
         // The details step is the only place a stored ?ref= code is attached;
         // when S21 skips it, attach the code here so a known parent keeps it.
         const code = storedReferralCode();
@@ -296,6 +305,7 @@ export default function OnboardingStepperPage() {
           <ParentStep
             app={app}
             saving={saving}
+            appleAccount={appleAccount}
             onSave={async (profile) => {
               if (await save({ parent_profile: profile })) {
                 // Saved on the registration now (L9 C2); stop carrying it.
@@ -325,12 +335,11 @@ export default function OnboardingStepperPage() {
             // class; otherwise the request is exactly what it always was.
             sessionId={app.waiver_class_first ? app.selected_session_id : null}
             birthDate={app.child_profile?.date_of_birth ?? null}
-            // S21: a family adding another child gets their signer name back.
-            defaultSignerName={
-              existingChildren.length > 0
-                ? `${app.parent_profile.first_name} ${app.parent_profile.last_name}`.trim()
-                : ""
-            }
+            // S21: the signer name is prefilled whenever we know it (still
+            // editable; signing stays an explicit tap). Sign in with Apple
+            // parents must not retype a name Apple gave us (Guideline 4).
+            defaultSignerName={knownParentName(app.parent_profile, profileQuery.data)}
+            returningFamily={existingChildren.length > 0}
             childFirstName={app.child_profile.first_name}
             saving={saving}
             onAccept={async (signerName, initials) => {
@@ -368,6 +377,7 @@ export default function OnboardingStepperPage() {
             onCheckout={() => void goToCheckout()}
             onBack={() => setStep("parent")}
             saving={saving}
+            appleAccount={appleAccount}
           />
         )}
       </div>
@@ -439,12 +449,20 @@ function ParentStep({
   app,
   onSave,
   saving,
+  appleAccount,
 }: {
   app: OnboardingApplication;
   onSave: (p: OnboardingApplication["parent_profile"]) => void;
   saving: boolean;
+  /** Sign in with Apple: the name is shown, optional, and never asked for up front. */
+  appleAccount: boolean;
 }) {
   const [v, setV] = useState(app.parent_profile);
+  const [editingName, setEditingName] = useState(false);
+  const showNameFields = !appleAccount || editingName;
+  const nameKnown = Boolean(
+    `${app.parent_profile.first_name}${app.parent_profile.last_name}`.trim(),
+  );
   // Attach the ?ref= code captured on the academy page (L9 C2) after mount,
   // since localStorage is not readable during the server render.
   useEffect(() => {
@@ -461,7 +479,9 @@ function ParentStep({
     >
       <StepHeading>Your details (parent or guardian)</StepHeading>
       <p className="text-sm" style={{ color: "var(--rally-muted)" }}>
-        Your own name and phone. Your child&apos;s details come next.
+        {appleAccount
+          ? "Your phone number. Your child's details come next."
+          : "Your own name and phone. Your child's details come next."}
       </p>
       {v.referral_code ? (
         <p className="flex items-center justify-between gap-3 text-sm" data-testid="onboarding-referral-code">
@@ -481,12 +501,36 @@ function ParentStep({
           </Button>
         </p>
       ) : null}
-      <Field label="Your first name">
-        <input value={v.first_name} onChange={(e) => setV({ ...v, first_name: e.target.value })} required />
-      </Field>
-      <Field label="Your last name">
-        <input value={v.last_name} onChange={(e) => setV({ ...v, last_name: e.target.value })} required />
-      </Field>
+      {appleAccount && !editingName ? (
+        <div
+          className="flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-sm"
+          style={{ borderColor: "var(--rally-line)", color: "var(--rally-ink)" }}
+          data-testid="onboarding-apple-name"
+        >
+          <span>{appleNameSummary(app.parent_profile)}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setEditingName(true)}>
+            {nameKnown ? "Edit name" : "Add name (optional)"}
+          </Button>
+        </div>
+      ) : null}
+      {showNameFields ? (
+        <>
+          <Field label={appleAccount ? "Your first name (optional)" : "Your first name"}>
+            <input
+              value={v.first_name}
+              onChange={(e) => setV({ ...v, first_name: e.target.value })}
+              required={!appleAccount}
+            />
+          </Field>
+          <Field label={appleAccount ? "Your last name (optional)" : "Your last name"}>
+            <input
+              value={v.last_name}
+              onChange={(e) => setV({ ...v, last_name: e.target.value })}
+              required={!appleAccount}
+            />
+          </Field>
+        </>
+      ) : null}
       {/*
         Required (issue #380): checkout rejects an application with no parent
         phone, so leaving this optional here would let a parent reach the
@@ -756,12 +800,15 @@ function WaiverStep({
   onContinue,
   saving,
   defaultSignerName,
+  returningFamily,
   childFirstName,
 }: {
   accepted: boolean;
   sessionId: string | null;
   birthDate: string | null;
   defaultSignerName: string;
+  /** S21: a family adding another child sees the per-child waiver note. */
+  returningFamily: boolean;
   childFirstName: string;
   onAccept: (signerName: string, initials: Record<string, Record<string, string>>) => void;
   onContinue: () => void;
@@ -838,7 +885,7 @@ function WaiverStep({
   return (
     <div className="space-y-4">
       <StepHeading>{several ? "Waivers" : "Waiver"}</StepHeading>
-      {defaultSignerName && !accepted ? (
+      {returningFamily && !accepted ? (
         <p className="text-sm" style={{ color: "var(--rally-muted)" }} data-testid="onboarding-waiver-per-child">
           {waiverPerChildNote(childFirstName)}
         </p>
@@ -1017,8 +1064,10 @@ function ReviewStep({
   onCheckout,
   onBack,
   saving,
+  appleAccount,
 }: {
   app: OnboardingApplication;
+  appleAccount: boolean;
   selectedSession?: ParentAvailableSession;
   academyTimezone: string | null;
   quote?: EnrollmentQuote;
@@ -1034,7 +1083,7 @@ function ReviewStep({
         className="space-y-1 rounded-2xl border p-4 text-sm"
         style={{ borderColor: "var(--rally-line)", background: "white", color: "var(--rally-ink)" }}
       >
-        <li>Parent or guardian: {app.parent_profile.first_name} {app.parent_profile.last_name}</li>
+        <li>Parent or guardian: {reviewParentLabel(app.parent_profile, appleAccount)}</li>
         <li>Child: {app.child_profile.first_name} {app.child_profile.last_name} ({skillLevelLabel(app.child_profile.skill_level)})</li>
         <li>
           Session:{" "}

@@ -4,6 +4,7 @@ import pytest
 
 from backend.v2.contexts.identity.application.use_cases.register_public_parent import (
     RegisterPublicParent,
+    clean_display_name_hint,
 )
 from backend.v2.contexts.identity.domain.errors import InvalidToken, UserInactive
 from backend.v2.contexts.identity.domain.models import AcademyMembership, User
@@ -29,7 +30,7 @@ class FakeVerifier:
 class FakeUsers:
     def __init__(self, existing: User | None = None) -> None:
         self.existing = existing
-        self.ensure_calls: list[dict[str, str]] = []
+        self.ensure_calls: list[dict[str, object]] = []
 
     async def get_by_email(self, email: str) -> User | None:
         return (
@@ -48,6 +49,7 @@ class FakeUsers:
         display_name: str,
         firebase_uid: str,
         academy_id: str,
+        email_confirmed: bool = False,
     ) -> User:
         self.ensure_calls.append(
             {
@@ -55,6 +57,7 @@ class FakeUsers:
                 "display_name": display_name,
                 "firebase_uid": firebase_uid,
                 "academy_id": academy_id,
+                "email_confirmed": email_confirmed,
             }
         )
         return User(
@@ -145,6 +148,7 @@ async def test_register_public_parent_bootstraps_parent_role_legacy() -> None:
             "display_name": "New Parent",
             "firebase_uid": "firebase-parent-1",
             "academy_id": "legacy-academy",
+            "email_confirmed": False,
         }
     ]
 
@@ -535,3 +539,208 @@ async def test_register_public_parent_rejects_server_minted_custom_token() -> No
 
     with pytest.raises(InvalidToken):
         await use_case.execute("firebase-token")
+
+
+# ---------------------------------------------------------------------------
+# Sign in with Apple (App Review Guideline 4): never ask for name or email
+# ---------------------------------------------------------------------------
+
+
+def _apple_claims(**extra: object) -> dict[str, object]:
+    return {
+        "email": "abc123@privaterelay.appleid.com",
+        "uid": "firebase-apple-1",
+        "firebase": {"sign_in_provider": "apple.com"},
+        **extra,
+    }
+
+
+@pytest.mark.asyncio
+async def test_apple_registration_persists_forwarded_name_and_confirms_email() -> None:
+    users = FakeUsers()
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(_apple_claims()), users=users, saas_mode=False
+    )
+
+    user = await use_case.execute("firebase-token", display_name_hint="  Jane   Appleseed ")
+
+    assert user.display_name == "Jane Appleseed"
+    assert users.ensure_calls[0]["display_name"] == "Jane Appleseed"
+    assert users.ensure_calls[0]["email_confirmed"] is True
+
+
+@pytest.mark.asyncio
+async def test_apple_registration_without_name_falls_back_and_does_not_block() -> None:
+    users = FakeUsers()
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(_apple_claims()), users=users, saas_mode=False
+    )
+
+    user = await use_case.execute("firebase-token")
+
+    assert user.display_name == "abc123@privaterelay.appleid.com"
+    assert users.ensure_calls[0]["email_confirmed"] is True
+
+
+@pytest.mark.asyncio
+async def test_token_name_claim_wins_over_forwarded_hint() -> None:
+    users = FakeUsers()
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(_apple_claims(name="Token Name")), users=users, saas_mode=False
+    )
+
+    await use_case.execute("firebase-token", display_name_hint="Hint Name")
+
+    assert users.ensure_calls[0]["display_name"] == "Token Name"
+
+
+@pytest.mark.asyncio
+async def test_returning_apple_parent_keeps_name_captured_earlier() -> None:
+    """Apple sends the name only once; a later registration must not
+    overwrite it with the relay email."""
+    users = FakeUsers(
+        existing=User(
+            user_id="firebase-apple-1",
+            email="abc123@privaterelay.appleid.com",
+            display_name="Jane Appleseed",
+            roles=("parent",),
+            is_active=True,
+            academy_id="academy-a",
+        )
+    )
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(_apple_claims()), users=users, saas_mode=False
+    )
+
+    await use_case.execute("firebase-token")
+
+    assert users.ensure_calls[0]["display_name"] == "Jane Appleseed"
+
+
+@pytest.mark.asyncio
+async def test_forwarded_name_is_bounded() -> None:
+    users = FakeUsers()
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(_apple_claims()), users=users, saas_mode=False
+    )
+
+    await use_case.execute("firebase-token", display_name_hint="x" * 400)
+
+    assert len(str(users.ensure_calls[0]["display_name"])) == 120
+
+
+@pytest.mark.asyncio
+async def test_non_apple_registration_does_not_confirm_email() -> None:
+    users = FakeUsers()
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(
+            {
+                "email": "g.parent@example.com",
+                "uid": "firebase-google-1",
+                "name": "Google Parent",
+                "firebase": {"sign_in_provider": "google.com"},
+            }
+        ),
+        users=users,
+        saas_mode=False,
+    )
+
+    await use_case.execute("firebase-token")
+
+    assert users.ensure_calls[0]["email_confirmed"] is False
+    assert users.ensure_calls[0]["display_name"] == "Google Parent"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("Jane\x00 Apple\x1bseed", "Jane Appleseed"),
+        ("Ja\u200bne\u200d Appleseed", "Jane Appleseed"),
+        ("\u202eJane Appleseed\u202c", "Jane Appleseed"),
+        ("Jane\tAppleseed\n", "Jane Appleseed"),
+        ("\ufeff\u200b", ""),
+        (None, ""),
+        (42, ""),
+    ],
+)
+def test_clean_display_name_hint_drops_control_and_format_characters(
+    raw: object, expected: str
+) -> None:
+    assert clean_display_name_hint(raw) == expected
+
+
+@pytest.mark.asyncio
+async def test_token_name_claim_is_cleaned_too() -> None:
+    """The ``name`` claim is client-settable via updateProfile."""
+    users = FakeUsers()
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(_apple_claims(name="\u202eEvil\u0000 Name")),
+        users=users,
+        saas_mode=False,
+    )
+
+    await use_case.execute("firebase-token")
+
+    assert users.ensure_calls[0]["display_name"] == "Evil Name"
+
+
+@pytest.mark.asyncio
+async def test_apple_hint_never_overwrites_a_real_existing_name() -> None:
+    users = FakeUsers(
+        existing=User(
+            user_id="parent-1",
+            email="abc123@privaterelay.appleid.com",
+            display_name="Staff Entered Name",
+            roles=("parent",),
+            is_active=True,
+            academy_id="academy-a",
+        )
+    )
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(_apple_claims(name="Client Set")), users=users, saas_mode=False
+    )
+
+    await use_case.execute("firebase-token", display_name_hint="Hint Name")
+
+    assert users.ensure_calls[0]["display_name"] == "Staff Entered Name"
+
+
+@pytest.mark.asyncio
+async def test_apple_hint_fills_an_email_fallback_name() -> None:
+    users = FakeUsers(
+        existing=User(
+            user_id="parent-1",
+            email="abc123@privaterelay.appleid.com",
+            display_name="abc123@privaterelay.appleid.com",
+            roles=("parent",),
+            is_active=True,
+            academy_id="academy-a",
+        )
+    )
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(_apple_claims()), users=users, saas_mode=False
+    )
+
+    await use_case.execute("firebase-token", display_name_hint="Jane Appleseed")
+
+    assert users.ensure_calls[0]["display_name"] == "Jane Appleseed"
+
+
+@pytest.mark.asyncio
+async def test_hint_is_ignored_for_non_apple_tokens() -> None:
+    users = FakeUsers()
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(
+            {
+                "email": "pw.parent@example.com",
+                "uid": "firebase-pw-1",
+                "firebase": {"sign_in_provider": "password"},
+            }
+        ),
+        users=users,
+        saas_mode=False,
+    )
+
+    await use_case.execute("firebase-token", display_name_hint="Injected Name")
+
+    assert users.ensure_calls[0]["display_name"] == "pw.parent@example.com"

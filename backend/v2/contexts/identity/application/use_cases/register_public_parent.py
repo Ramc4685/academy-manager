@@ -30,11 +30,23 @@ Single-tenant fallback (``saas_mode=False``)
 
 Fixes #81 (parent registration wrote ``default-academy`` regardless of
 the resolved tenant in SaaS mode).
+
+Sign in with Apple (App Review Guideline 4)
+-------------------------------------------
+Apple hands the parent's name to the app only on the FIRST authorization, and
+never puts it in the ID token, so the client forwards it as
+``display_name_hint`` (accepted for Apple tokens only). Both the hint and the
+token ``name`` claim are cleaned, and for Apple they only fill a blank name,
+never overwrite a real one. A parent who withheld their name is never blocked:
+the account keeps the email fallback and the name stays editable later.
+Apple vouches for the email (private relay addresses included), so an Apple
+registration also counts as a confirmed email.
 """
 
 from __future__ import annotations
 
 import logging
+import unicodedata
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -46,7 +58,9 @@ from backend.v2.contexts.identity.application.ports import (
     TokenVerifier,
 )
 from backend.v2.contexts.identity.application.token_claims import (
+    APPLE_SIGN_IN_PROVIDER,
     require_verified_email,
+    sign_in_provider,
 )
 from backend.v2.contexts.identity.domain.errors import InvalidToken, UserInactive
 from backend.v2.contexts.identity.domain.models import AcademyMembership, User
@@ -54,6 +68,31 @@ from backend.v2.shared.events import DomainEvent, Outbox
 from backend.v2.shared.ids import new_ulid
 
 log = logging.getLogger(__name__)
+
+#: Upper bound for a client-forwarded name; longer input is truncated.
+MAX_DISPLAY_NAME_HINT = 120
+
+
+#: Unicode control (Cc) and format (Cf) characters: NUL, ESC, zero-width
+#: joiners, bidi overrides. None belong in a name a staff screen renders.
+_DROPPED_CATEGORIES = frozenset({"Cc", "Cf"})
+
+
+def clean_display_name_hint(value: object) -> str:
+    """A client-influenced name, cleaned and bounded; "" if unusable.
+
+    Used for the forwarded hint AND the token's ``name`` claim: a client can
+    set the latter with Firebase ``updateProfile``. Whitespace becomes single
+    spaces, control/format characters are dropped, length is capped.
+    """
+    if not isinstance(value, str):
+        return ""
+    visible = "".join(
+        " " if ch.isspace() else ch
+        for ch in value
+        if ch.isspace() or unicodedata.category(ch) not in _DROPPED_CATEGORIES
+    )
+    return " ".join(visible.split())[:MAX_DISPLAY_NAME_HINT].strip()
 
 
 class WelcomeEmailRequestedPayload(BaseModel):
@@ -90,7 +129,13 @@ class RegisterPublicParent:
         self._default_academy_id = default_academy_id
         self._saas_mode = saas_mode
 
-    async def execute(self, id_token: str, *, academy_id: str | None = None) -> User:
+    async def execute(
+        self,
+        id_token: str,
+        *,
+        academy_id: str | None = None,
+        display_name_hint: str | None = None,
+    ) -> User:
         try:
             token_claims = await self._verifier.verify(id_token)
         except Exception as exc:
@@ -105,9 +150,10 @@ class RegisterPublicParent:
         if not isinstance(uid, str) or not uid:
             raise InvalidToken("token missing uid")
 
-        display_name = token_claims.get("name")
-        if not isinstance(display_name, str) or not display_name.strip():
-            display_name = email
+        token_name = clean_display_name_hint(token_claims.get("name"))
+        is_apple = sign_in_provider(token_claims) == APPLE_SIGN_IN_PROVIDER
+        # The forwarded hint exists only for Sign in with Apple.
+        hint = clean_display_name_hint(display_name_hint) if is_apple else ""
 
         # Tenant resolution. The route is the source of truth for the
         # resolved tenant; we only fall back to default_academy_id in
@@ -124,11 +170,22 @@ class RegisterPublicParent:
         if existing is not None and not existing.is_active:
             raise UserInactive(f"user {existing.user_id} disabled")
 
+        known = _known_name(existing)
+        if is_apple:
+            # Apple's name reaches us only via the client (the hint, or a
+            # ``name`` claim the client set with updateProfile), so it may
+            # fill a blank name but never overwrite a real one (staff-entered
+            # or captured earlier).
+            display_name = known or token_name or hint or email
+        else:
+            display_name = token_name or known or email
+
         user = await self._users.ensure_parent_user(
             email=email,
-            display_name=display_name.strip(),
+            display_name=display_name,
             firebase_uid=uid,
             academy_id=target_academy_id,
+            email_confirmed=is_apple,
         )
 
         if self._memberships is not None:
@@ -182,3 +239,15 @@ class RegisterPublicParent:
                 )
 
         return user
+
+
+def _known_name(existing: User | None) -> str:
+    """A real name the account already has; the email fallback does not count.
+
+    A returning Apple parent no longer receives their name from Apple, so
+    re-registering must not overwrite a name captured earlier with the email.
+    """
+    if existing is None:
+        return ""
+    name = (existing.display_name or "").strip()
+    return "" if name.lower() == str(existing.email).lower() else name

@@ -316,6 +316,68 @@ async def test_user_repo_adds_parent_role_without_dropping_existing_roles(db) ->
 
 
 @pytest.mark.asyncio
+async def test_user_repo_stamps_email_confirmed_for_apple_registration(db) -> None:
+    repo = MongoUserRepository(db, default_academy_id="academy-a")
+
+    user = await repo.ensure_parent_user(
+        email="abc123@privaterelay.appleid.com",
+        display_name="Jane Appleseed",
+        firebase_uid="firebase-apple-1",
+        academy_id="academy-a",
+        email_confirmed=True,
+    )
+
+    assert user.email_confirmed_at is not None
+    assert user.display_name == "Jane Appleseed"
+
+
+@pytest.mark.asyncio
+async def test_user_repo_does_not_stamp_email_confirmed_by_default(db) -> None:
+    repo = MongoUserRepository(db, default_academy_id="academy-a")
+
+    user = await repo.ensure_parent_user(
+        email="parent@example.com",
+        display_name="Parent One",
+        firebase_uid="firebase-parent-1",
+        academy_id="academy-a",
+    )
+
+    assert user.email_confirmed_at is None
+
+
+@pytest.mark.asyncio
+async def test_user_repo_keeps_existing_email_confirmation_stamp(db) -> None:
+    from datetime import UTC, datetime
+
+    confirmed = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    await db["users"].insert_one(
+        {
+            "user_id": "parent-1",
+            "email": "relay@privaterelay.appleid.com",
+            "display_name": "Jane",
+            "roles": ["parent"],
+            "role": "parent",
+            "status": "active",
+            "is_active": True,
+            "academy_id": "academy-a",
+            "email_confirmed_at": confirmed,
+        }
+    )
+    repo = MongoUserRepository(db, default_academy_id="academy-a")
+
+    await repo.ensure_parent_user(
+        email="relay@privaterelay.appleid.com",
+        display_name="Jane",
+        firebase_uid="firebase-apple-2",
+        academy_id="academy-a",
+        email_confirmed=True,
+    )
+
+    stored = await db["users"].find_one({"user_id": "parent-1"})
+    assert stored["email_confirmed_at"].replace(tzinfo=UTC) == confirmed
+
+
+@pytest.mark.asyncio
 async def test_billing_setup_login_signal_is_global_membership_aware_and_firebase_linked(
     db,
 ) -> None:

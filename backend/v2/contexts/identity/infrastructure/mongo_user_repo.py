@@ -236,6 +236,7 @@ class MongoUserRepository:
         display_name: str,
         firebase_uid: str,
         academy_id: str,
+        email_confirmed: bool = False,
     ) -> User:
         """Insert or update the parent ``User`` row for ``(email, firebase_uid)``.
 
@@ -254,10 +255,17 @@ class MongoUserRepository:
         if existing:
             roles = set(self._to_domain(existing).roles)
             roles.add("parent")
+            # Never clear or move an existing confirmation stamp.
+            confirm_stamp: dict[str, object] = (
+                {"email_confirmed_at": now}
+                if email_confirmed and not isinstance(existing.get("email_confirmed_at"), datetime)
+                else {}
+            )
             await self.collection.update_one(
                 {"_id": existing["_id"]},
                 {
                     "$set": {
+                        **confirm_stamp,
                         "display_name": display_name,
                         "roles": sorted(roles),
                         "role": existing.get("role") or "parent",
@@ -290,6 +298,8 @@ class MongoUserRepository:
             "created_at": now,
             "updated_at": now,
         }
+        if email_confirmed:
+            doc["email_confirmed_at"] = now
         result = await self.collection.insert_one(doc)
         doc["_id"] = result.inserted_id
         return self._to_domain(doc)
