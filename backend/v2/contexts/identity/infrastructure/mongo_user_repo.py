@@ -1057,6 +1057,7 @@ class MongoUserRepository:
             return None
         set_doc: dict[str, object] = {"updated_at": datetime.now(UTC)}
         email_change: tuple[str, str] | None = None
+        clear_confirmation = False
         if command.email is not None:
             email = normalize_email(str(command.email))
             # Only touch Firebase when the address actually moves: the write
@@ -1072,6 +1073,9 @@ class MongoUserRepository:
                 email_change = (auth_uid, email)
             set_doc["email"] = email
             set_doc["normalized_email"] = email
+            # Confirmation belongs to the address the parent confirmed, not the
+            # one staff typed in; a same-address resubmit keeps it.
+            clear_confirmation = not unchanged and "email_confirmed_at" in before
         if command.display_name is not None:
             set_doc["display_name"] = " ".join(command.display_name.split())
         if command.phone is not None:
@@ -1102,7 +1106,10 @@ class MongoUserRepository:
         ]
         doc = await self.collection.find_one_and_update(
             {"academy_id": academy_id, **self._id_filter(user_id)},
-            {"$set": set_doc},
+            {
+                "$set": set_doc,
+                **({"$unset": {"email_confirmed_at": ""}} if clear_confirmation else {}),
+            },
             return_document=ReturnDocument.AFTER,
         )
         if doc is None:
@@ -1119,6 +1126,11 @@ class MongoUserRepository:
                             "normalized_email": before.get("normalized_email")
                             or normalize_email(str(before.get("email") or "")),
                             "updated_at": before.get("updated_at", datetime.now(UTC)),
+                            **(
+                                {"email_confirmed_at": before["email_confirmed_at"]}
+                                if clear_confirmation
+                                else {}
+                            ),
                         }
                     },
                 )
