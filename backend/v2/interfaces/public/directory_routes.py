@@ -7,7 +7,7 @@ academy. ``TenancyMiddleware`` lets this exact path through without resolving
 a tenant (``TENANT_INDEPENDENT_PATHS``) and the route reads no
 ``request.state`` tenant at all.
 
-Only academies that opted in, are published and are active appear; each row
+Only active academies with directory listing enabled appear; each row
 is the allow-listed ``PublicDirectoryEntryDto``. Rate limited per client IP
 (``shared/http/rate_limit.py``) and cacheable for 60 s; the body does not
 vary by host.

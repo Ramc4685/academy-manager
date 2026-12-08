@@ -77,7 +77,13 @@ export function readLastAcademy(storage: Pick<Storage, "getItem"> | undefined): 
     if (!parsed || typeof parsed !== "object") return null;
     const { host, name, autoOpen } = parsed as Record<string, unknown>;
     if (typeof host !== "string" || !isCourtmastrSubdomain(host)) return null;
-    return { host, name: typeof name === "string" && name ? name : host, autoOpen: autoOpen === true };
+    // The first picker release stored the mock BLNO slug on this device.
+    const academyHost = host === "blno.courtmastr.com" ? "blno-academy.courtmastr.com" : host;
+    return {
+      host: academyHost,
+      name: typeof name === "string" && name ? name : academyHost,
+      autoOpen: autoOpen === true,
+    };
   } catch {
     return null;
   }

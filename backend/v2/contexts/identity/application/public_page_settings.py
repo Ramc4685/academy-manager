@@ -242,6 +242,8 @@ class UpdatePublicPageSettings:
         # Plain dicts, never model instances, so nested lists store as documents.
         dumped = merged.model_dump()
         patch = {f"{PUBLIC_PAGE_FIELD}.{key}": dumped[key] for key in fields}
+        if "directory_listed" in fields:
+            patch["directory_listing_independent"] = True
         stored = await self._repo.update_by_id(academy_id, patch)
         if stored is None:
             # No academy row yet (fresh local DB): create the defaults row,

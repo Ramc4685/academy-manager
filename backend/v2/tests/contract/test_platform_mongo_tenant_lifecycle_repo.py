@@ -44,6 +44,9 @@ async def test_create_tenant_writes_verified_academy_domain_mapping(db) -> None:
     assert domain["slug"] == "north"
     assert domain["status"] == "verified"
     assert domain["kind"] == "tenant_subdomain"
+    academy = await db["academies"].find_one({"academy_id": "tenant_north"})
+    assert academy["public_page"] == {"directory_listed": True}
+    assert academy["directory_listing_independent"] is True
 
 
 @pytest.mark.asyncio

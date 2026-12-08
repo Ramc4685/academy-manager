@@ -374,6 +374,8 @@ def test_owner_lists_the_academy_in_the_directory(db: Any) -> None:
     assert res.status_code == 200, res.text
     assert res.json()["directory_listed"] is True
     assert _stored(db, ACADEMY) == {"directory_listed": True}
+    academy = asyncio.run(db["academies"].find_one({"academy_id": ACADEMY}))
+    assert academy["directory_listing_independent"] is True
     assert _stored(db, OTHER) == {"published": True, "price_period_default": "term"}
 
 

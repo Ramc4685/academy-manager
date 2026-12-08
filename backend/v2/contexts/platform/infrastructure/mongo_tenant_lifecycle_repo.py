@@ -65,7 +65,13 @@ class MongoTenantLifecycleRepository:
 
     async def create(self, tenant: Tenant) -> Tenant:
         now = datetime.now(UTC)
-        await self._collection.insert_one(self._to_doc(tenant))
+        await self._collection.insert_one(
+            {
+                **self._to_doc(tenant),
+                "public_page": {"directory_listed": True},
+                "directory_listing_independent": True,
+            }
+        )
         if tenant.primary_domain:
             await self._domains.update_one(
                 {"domain": tenant.primary_domain},

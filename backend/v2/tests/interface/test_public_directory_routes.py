@@ -2,7 +2,7 @@
 
 Real route, real composition, real Mongo repository on mongomock and the
 real ``TenancyMiddleware``. The directory is tenant-independent: it must
-answer the same on every host, list only listed + published + active
+answer the same on every host, list only listed + active
 academies, and carry only the allow-listed fields.
 """
 
@@ -63,6 +63,13 @@ ROWS = [
     _academy("acad-lakeside", "lakeside-academy", "Lakeside Racquet Club"),
     _academy("acad-hidden", "hidden-academy", "Hidden Club", listed=False),
     _academy("acad-draft", "draft-academy", "Draft Club", published=False),
+    _academy(
+        "acad-fresh",
+        "fresh-academy",
+        "Fresh Club",
+        published=False,
+        directory_listing_independent=True,
+    ),
     _academy("acad-paused", "paused-academy", "Paused Club", status="suspended"),
     _academy("acad-new", "new-academy", "Brand New Club", status="provisioning"),
     # Listed key missing: the default is hidden.
@@ -98,14 +105,14 @@ def _slugs(body: dict[str, Any]) -> list[str]:
     return [item["slug"] for item in body["items"]]
 
 
-def test_lists_only_listed_published_active_academies() -> None:
+def test_lists_only_listed_active_academies() -> None:
     response = _get(_app(_db()))
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "public, max-age=60"
     body = response.json()
-    assert _slugs(body) == ["dot-academy", "lakeside-academy", "riverside-academy"]
+    assert _slugs(body) == ["dot-academy", "fresh-academy", "lakeside-academy", "riverside-academy"]
     assert body["next_cursor"] is None
-    riverside = body["items"][2]
+    riverside = body["items"][-1]
     assert riverside == {
         "slug": "riverside-academy",
         "name": "Riverside Shuttle Club",

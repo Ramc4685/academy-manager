@@ -100,6 +100,16 @@ describe("last academy storage", () => {
     });
   });
 
+  it("repairs the BLNO host saved by the original picker", () => {
+    const s = memoryStorage();
+    writeLastAcademy(s, { host: "blno.courtmastr.com", name: "BLNO", autoOpen: true });
+    expect(readLastAcademy(s)).toEqual({
+      host: "blno-academy.courtmastr.com",
+      name: "BLNO",
+      autoOpen: true,
+    });
+  });
+
   it("drops a tampered host and junk", () => {
     const s = memoryStorage();
     s.setItem("cm.hub.lastAcademy", JSON.stringify({ host: "evil.com", name: "x", autoOpen: true }));
