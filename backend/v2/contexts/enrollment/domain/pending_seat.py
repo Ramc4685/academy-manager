@@ -49,6 +49,13 @@ class PendingSeat(BaseModel):
     invoice_id: str | None = None
     amount_cents: int = 0
     period: str | None = None
+    #: A waitlisted registration's checkout payment that already paid
+    #: ``period``; activation stamps it as a skip period, and no other hold
+    #: can claim the same payment.
+    checkout_payment_id: str | None = None
+    #: False when the hold waits on an invoice it did not create; an expiry
+    #: or cancel never voids that one.
+    owns_invoice: bool = True
     status: PendingSeatStatus = "pending"
     expires_at: datetime
     created_at: datetime

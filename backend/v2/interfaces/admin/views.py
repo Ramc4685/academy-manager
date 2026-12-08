@@ -850,6 +850,9 @@ class EditRosterAddRequest(BaseModel):
     billing_mode: Literal["payment_link", "record_payment", "free"] = "payment_link"
     payment_method: Literal["cash", "check", "zelle", "venmo", "bank_transfer", "other"] = "cash"
     reference_number: str | None = Field(default=None, max_length=120)
+    #: ``record_payment``: the amount staff took, as shown to them. The add
+    #: is refused (and the seat freed) when the first month prices otherwise.
+    amount_received_cents: int | None = Field(default=None, ge=0)
     free_reason: Literal["owner_child", "coach_child", "scholarship", "other"] = "scholarship"
 
 

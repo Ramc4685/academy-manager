@@ -268,6 +268,8 @@ export interface CreateEnrollmentRequest {
   billing_mode?: RosterAddBillingMode;
   payment_method?: ManualPaymentMethodValue;
   reference_number?: string | null;
+  /** record_payment: the amount staff took; refused if the first month differs. */
+  amount_received_cents?: number | null;
 }
 
 export interface RosterAddResult extends Omit<AdminEnrollmentView, "status"> {

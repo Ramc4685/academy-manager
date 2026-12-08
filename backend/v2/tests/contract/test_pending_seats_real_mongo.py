@@ -177,6 +177,20 @@ async def test_a_month_paid_at_checkout_is_not_charged_again(real_db, acad) -> N
     assert result.hold.invoice_id is None
     assert result.activated_enrollment_id == result.hold.enrollment_id
     assert await real_db["invoices"].count_documents({}) == 0
+    row = await real_db["enrollments"].find_one({"enrollment_id": result.hold.enrollment_id})
+    assert period in row["skip_periods"]  # no later run bills it again
+
+    # The payment covers one seat once: a second family hold is charged.
+    second = await services.hold.execute(
+        HoldSeatCommand(
+            session_id="sess-1",
+            student_id="st-2",
+            parent_id="parent-1",
+            source="waitlist_offer",
+            waitlist_id="wl-2",
+        )
+    )
+    assert second.hold.invoice_id is not None
 
 
 async def test_expired_hold_voids_and_frees_the_seat(real_db, acad) -> None:
@@ -199,3 +213,26 @@ async def test_expired_hold_voids_and_frees_the_seat(real_db, acad) -> None:
     assert voided == [result.hold.invoice_id]
     session = await real_db["sessions"].find_one({"session_id": "sess-1"})
     assert session["reserved_seats"] == 0
+
+
+async def test_a_reused_enrollment_id_is_priced_again_after_its_invoice_was_voided(
+    real_db, acad
+) -> None:
+    await _seed(real_db)
+    voided: list[str] = []
+    services = _services(real_db, [], voided)
+    cmd = HoldSeatCommand(
+        session_id="sess-1",
+        student_id="st-1",
+        parent_id="parent-1",
+        source="waitlist_offer",
+        existing_enrollment_id="enr-old",
+    )
+    first = await services.hold.execute(cmd)
+    assert await services.cancel.execute(first.hold.hold_id) is True
+    assert voided == [first.hold.invoice_id]
+
+    again = await services.hold.execute(cmd)
+
+    assert again.hold.invoice_id is not None
+    assert again.hold.amount_cents == first.hold.amount_cents > 0

@@ -142,7 +142,11 @@ export function AddToRosterDialog({
       session_id: sessionId,
       billing_mode: billingMode,
       ...(billingMode === "record_payment"
-        ? { payment_method: paymentMethod, reference_number: reference || null }
+        ? {
+            payment_method: paymentMethod,
+            reference_number: reference || null,
+            amount_received_cents: quoteQuery.data?.amount_due_cents ?? null,
+          }
         : {}),
     });
   };
@@ -231,6 +235,7 @@ export function AddToRosterDialog({
                 onChange={() => setBillingMode("record_payment")}
               />
               Record payment taken now
+              {quoteQuery.data ? ` (${formatCents(quoteQuery.data.amount_due_cents)})` : ""}
             </label>
             {isOwner && (
               <label className="flex items-center gap-2">
@@ -290,7 +295,8 @@ export function AddToRosterDialog({
             type="submit"
             disabled={
               mutation.isPending ||
-              (unpriced && (!acknowledged || billingMode !== "free"))
+              (unpriced && (!acknowledged || billingMode !== "free")) ||
+              (billingMode === "record_payment" && !quoteQuery.data)
             }
           >
             {mutation.isPending

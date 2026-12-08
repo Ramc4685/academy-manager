@@ -979,16 +979,31 @@ async def _add_pay_first(
         and hold.invoice_id
     ):
         services = request.app.state.pending_seats
+        if body.amount_received_cents != hold.amount_cents:
+            await services.cancel.execute(hold.hold_id, reason="desk_amount_mismatch")
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"The first month is {hold.amount_cents / 100:.2f}, not "
+                    f"{(body.amount_received_cents or 0) / 100:.2f}. Nothing was recorded "
+                    "and the seat was released; add the student again with the right amount."
+                ),
+            )
         record: Any = use_cases.record_manual_payment
-        await record(
-            invoice_id=hold.invoice_id,
-            amount_cents=hold.amount_cents,
-            payment_method=body.payment_method,
-            reference_number=body.reference_number,
-            notes="First month, taken when added to the roster",
-            actor_id=claims.user_id,
-            idempotency_key=f"pay-first-desk-{hold.hold_id}",
-        )
+        try:
+            await record(
+                invoice_id=hold.invoice_id,
+                amount_cents=hold.amount_cents,
+                payment_method=body.payment_method,
+                reference_number=body.reference_number,
+                notes="First month, taken when added to the roster",
+                actor_id=claims.user_id,
+                idempotency_key=f"pay-first-desk-{hold.hold_id}",
+            )
+        except Exception:
+            # Free the seat and void the invoice so a retry starts clean.
+            await services.cancel.execute(hold.hold_id, reason="desk_payment_failed")
+            raise
         enrollment_id = await services.activate.execute(hold.hold_id, reason="paid_at_desk")
     pending = hold is not None and enrollment_id is None
     return AdminEnrollmentView(

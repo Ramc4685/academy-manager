@@ -1000,14 +1000,10 @@ class EditRosterAdd:
                 session_id=cmd.session_id,
             )
 
+        # A plain reserve, never the SeatBroker: an unpaid hold that may
+        # expire must not reclaim (drop and email) a held family's seat.
         acquisition: SeatAcquisition | None = None
-        if self._seat_broker is not None:
-            acquisition = await self._seat_broker.acquire(
-                cmd.session_id, requested_by=f"roster_add:{cmd.student_id}"
-            )
-            reserved = acquisition.granted
-        else:
-            reserved = await self._sessions.try_reserve_seat(cmd.session_id)
+        reserved = await self._sessions.try_reserve_seat(cmd.session_id)
         if not reserved:
             await self._raise_reserve_failure(cmd)
         try:

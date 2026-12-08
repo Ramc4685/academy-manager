@@ -31,3 +31,10 @@ async def up(db: AsyncIOMotorDatabase) -> None:  # type: ignore[type-arg]
     await holds.create_index(
         [("academy_id", 1), ("status", 1), ("expires_at", 1)], name="pending_seats_open"
     )
+    # A checkout payment pays one waitlisted seat's month, once.
+    await holds.create_index(
+        [("academy_id", 1), ("checkout_payment_id", 1)],
+        unique=True,
+        partialFilterExpression={"checkout_payment_id": {"$gt": ""}},
+        name="pending_seats_checkout_payment_once",
+    )

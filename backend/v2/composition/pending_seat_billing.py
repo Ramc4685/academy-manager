@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -26,6 +26,7 @@ from backend.v2.contexts.billing.application.use_cases.bill_enrollment_period im
     BillEnrollmentPeriodCommand,
     EnrollmentBillingTarget,
 )
+from backend.v2.contexts.billing.domain.ledger import finalize
 from backend.v2.contexts.billing.infrastructure.mongo_billing_counter_repo import (
     MongoBillingCounterRepository,
 )
@@ -45,6 +46,7 @@ from backend.v2.contexts.enrollment.application.use_cases.pending_seats import (
     IssuedFirstMonth,
     ProcessPendingSeats,
 )
+from backend.v2.contexts.enrollment.domain.pending_seat import PAYMENT_HOLD_WINDOW, PendingSeat
 from backend.v2.contexts.enrollment.infrastructure.mongo_enrollment_writer import (
     MongoEnrollmentWriter,
 )
@@ -69,8 +71,12 @@ _STATE_BY_STATUS = {
     "void": "void",
     "draft": "unpaid",
     "open": "unpaid",
-    "uncollectible": "unpaid",
 }
+
+_LIVE_STATUSES = {"draft", "open", "partially_paid", "paid"}
+
+#: Attempt / payment statuses meaning money may still arrive (bank debits).
+_IN_FLIGHT = frozenset({"processing", "pending", "requires_action"})
 
 
 class _OneTarget:
@@ -103,13 +109,15 @@ class PendingSeatInvoicer:
         self._reader = MongoEnrollmentBillingTargetReader(db)
         self._tz = academy_timezone_lookup(db)
 
-    async def _period(self, session_id: str, at: datetime) -> str:
+    async def _zone(self, session_id: str) -> ZoneInfo:
         doc = await self._db["sessions"].find_one(
             {"academy_id": current_academy_id(), "session_id": session_id},
             {"timezone": 1, "academy_id": 1},
         )
-        zone = await resolve_session_doc_timezone(self._tz, doc or {})
-        return at.astimezone(ZoneInfo(zone)).strftime("%Y-%m")
+        return ZoneInfo(await resolve_session_doc_timezone(self._tz, doc or {}))
+
+    async def period_now(self, session_id: str) -> str:
+        return datetime.now(UTC).astimezone(await self._zone(session_id)).strftime("%Y-%m")
 
     async def issue(
         self,
@@ -120,22 +128,39 @@ class PendingSeatInvoicer:
         parent_id: str,
         due_at: datetime,
         send: bool,
+        source: str = "roster_add",
     ) -> IssuedFirstMonth:
-        now = datetime.now(due_at.tzinfo)
-        period = await self._period(session_id, now)
+        zone = await self._zone(session_id)
+        now = datetime.now(UTC)
+        period = now.astimezone(zone).strftime("%Y-%m")
         existing = await self._ledger.get_invoice_for_enrollment_period(
-            enrollment_id,
-            period,
-            statuses={"draft", "open", "partially_paid", "paid", "uncollectible"},
+            enrollment_id, period, statuses=_LIVE_STATUSES
         )
         if existing is not None:
-            # A re-activated row already carries this month's invoice: nothing
-            # new to pay. An unpaid one is still owed and dunned as usual.
-            return IssuedFirstMonth(invoice_id=None, amount_cents=0, period=period)
-        if await self._paid_at_checkout(parent_id=parent_id, session_id=session_id, period=period):
-            # A registration paid online, then waitlisted: its money is already
-            # in for this month. Seat it without a second charge.
-            return IssuedFirstMonth(invoice_id=None, amount_cents=0, period=period)
+            # A re-activated row already has this month's invoice. Paid:
+            # nothing to pay. Unpaid: the hold waits on THAT invoice (it was
+            # owed before; an expiry never voids it, see ``owns_invoice``).
+            if existing.status == "paid":
+                return IssuedFirstMonth(invoice_id=None, amount_cents=0, period=period)
+            if existing.status == "draft":
+                await self._finalize(existing.invoice_id)
+            return IssuedFirstMonth(
+                invoice_id=existing.invoice_id,
+                amount_cents=int(existing.balance_due_cents),
+                period=period,
+                owns_invoice=False,
+            )
+        if source == "waitlist_offer":
+            payment_id = await self._paid_at_checkout(
+                parent_id=parent_id, session_id=session_id, period=period
+            )
+            if payment_id is not None:
+                # A registration paid online, then waitlisted: its money is
+                # already in for this month. Activation stamps the skip period.
+                return IssuedFirstMonth(
+                    invoice_id=None, amount_cents=0, period=period, checkout_payment_id=payment_id
+                )
+        await self._release_orphan_snapshot(enrollment_id, period)
         target = await self._reader.load_unsaved(
             enrollment_id=enrollment_id,
             session_id=session_id,
@@ -153,25 +178,76 @@ class PendingSeatInvoicer:
             settings=self._settings,
         ).execute(
             BillEnrollmentPeriodCommand(
-                enrollment_id=enrollment_id, period=period, due_date=due_at.date()
+                enrollment_id=enrollment_id,
+                period=period,
+                # The academy-local day the hold ends, so an autopay charge
+                # on the due day lands before the expiry sweep.
+                due_date=due_at.astimezone(zone).date(),
             )
         )
         invoice_id = str(created["invoice_id"])
+        # Open, not draft: payable by link, and a desk payment can be recorded.
+        await self._finalize(invoice_id)
         if send:
-            # SendInvoice finalizes the draft; a send failure leaves an open
-            # invoice staff can resend, and the hold still waits on it.
-            try:
-                await self._send(invoice_id)
-            except Exception:
-                log.exception("pending_seat.invoice_send_failed", extra={"invoice_id": invoice_id})
+            await self.send(invoice_id)
         return IssuedFirstMonth(
             invoice_id=invoice_id,
             amount_cents=int(created.get("total_cents") or 0),
             period=period,
         )
 
-    async def _paid_at_checkout(self, *, parent_id: str, session_id: str, period: str) -> bool:
-        """True iff the family paid ``period`` for this class at checkout.
+    async def _finalize(self, invoice_id: str) -> None:
+        invoice = await self._ledger.get_invoice(invoice_id)
+        if invoice is not None and invoice.status == "draft":
+            await self._ledger.save_invoice(finalize(invoice, now=datetime.now(UTC)))
+
+    async def _release_orphan_snapshot(self, enrollment_id: str, period: str) -> None:
+        """A first-month snapshot is stamped CONSUMED when it is priced. If its
+        invoice was voided (an expired hold, a voided first month), the
+        resolver would still read the month as charged and price it $0, so a
+        reused enrollment id would be seated free. No live invoice for the
+        period was found above, so any CONSUMED first-month snapshot here is
+        orphaned: supersede it."""
+        await self._db["billing_calculation_snapshots"].update_many(
+            {
+                "academy_id": current_academy_id(),
+                "enrollment_id": enrollment_id,
+                "billing_period_label": period,
+                "status": "CONSUMED",
+                "calculation_type": "FIRST_MONTH_PRORATION",
+            },
+            {"$set": {"status": "SUPERSEDED", "superseded_reason": "invoice_voided"}},
+        )
+
+    async def send(self, invoice_id: str) -> None:
+        # A send failure leaves an open invoice staff can resend; the hold
+        # still waits on it.
+        await self._send(invoice_id)
+
+    async def payment_in_flight(self, invoice_id: str) -> bool:
+        academy_id = current_academy_id()
+        latest = await self._db["payment_attempts"].find_one(
+            {"academy_id": academy_id, "invoice_id": invoice_id},
+            {"status": 1},
+            sort=[("created_at", -1)],
+        )
+        if latest is not None and latest.get("status") in _IN_FLIGHT:
+            return True
+        settling = await self._db["ledger_payments"].find_one(
+            {
+                "academy_id": academy_id,
+                "invoice_id": invoice_id,
+                "status": {"$in": list(_IN_FLIGHT)},
+            },
+            {"_id": 1},
+        )
+        return settling is not None
+
+    async def _paid_at_checkout(
+        self, *, parent_id: str, session_id: str, period: str
+    ) -> str | None:
+        """The checkout payment that paid ``period`` for this class, if any,
+        and not already claimed by another hold.
 
         A checkout payment carries no enrollment_id (#506), so an
         enrollment-keyed lookup cannot see it; the calculation snapshot it
@@ -187,8 +263,13 @@ class PendingSeatInvoicer:
                     "status": {"$in": list(_CHECKOUT_PAID_STATUSES)},
                     "calculation_snapshot_id": {"$nin": [None, ""]},
                 },
-                {"calculation_snapshot_id": 1},
+                {"calculation_snapshot_id": 1, "payment_id": 1},
             ):
+                payment_id = str(payment.get("payment_id") or "")
+                if not payment_id or await self._db["pending_seats"].find_one(
+                    {"academy_id": academy_id, "checkout_payment_id": payment_id}, {"_id": 1}
+                ):
+                    continue
                 snapshot = await self._db["billing_calculation_snapshots"].find_one(
                     {
                         "academy_id": academy_id,
@@ -198,8 +279,8 @@ class PendingSeatInvoicer:
                     {"_id": 1},
                 )
                 if snapshot is not None:
-                    return True
-        return False
+                    return payment_id
+        return None
 
     async def invoice_state(self, invoice_id: str) -> str | None:
         invoice = await self._ledger.get_invoice(invoice_id)
@@ -209,6 +290,43 @@ class PendingSeatInvoicer:
 
     async def void(self, invoice_id: str, *, reason: str) -> None:
         await self._void(invoice_id=invoice_id, reason=reason, actor_id="system")
+
+
+class PendingSeatActivationBilling:
+    """``ActivationBilling``: what billing owes a row the moment it exists."""
+
+    def __init__(self, *, db: Any, invoicer: PendingSeatInvoicer) -> None:
+        self._db = db
+        self._invoicer = invoicer
+        self._enrollments = MongoEnrollmentWriter(db)
+
+    async def after_activation(self, hold: PendingSeat) -> None:
+        if hold.checkout_payment_id and hold.period:
+            # Paid at checkout: same marker registration approval writes, so
+            # no monthly run or "Bill this month" charges that month again.
+            await self._enrollments.add_skip_period(hold.enrollment_id, hold.period)
+        current = await self._invoicer.period_now(hold.session_id)
+        if not hold.period or current == hold.period:
+            return
+        # Held across a month boundary. If this month's run already happened,
+        # it ran before the row existed and will not run again: bill now.
+        ran = await self._db["billing_generation_runs"].find_one(
+            {"academy_id": current_academy_id(), "period": current}, {"_id": 1}
+        )
+        if ran is None:
+            return
+        issued = await self._invoicer.issue(
+            enrollment_id=hold.enrollment_id,
+            session_id=hold.session_id,
+            student_id=hold.student_id,
+            parent_id=hold.parent_id,
+            due_at=datetime.now(UTC) + PAYMENT_HOLD_WINDOW,
+            send=True,
+        )
+        log.info(
+            "pending_seat.billed_month_after_activation",
+            extra={"hold_id": hold.hold_id, "period": current, "invoice_id": issued.invoice_id},
+        )
 
 
 @dataclass(frozen=True)
@@ -252,6 +370,8 @@ def compose_pending_seats(
         holds=holds,
         enrollments=MongoEnrollmentWriter(db),
         academy_id=current_academy_id,
+        billing=PendingSeatActivationBilling(db=db, invoicer=invoicer),
+        sessions=MongoSessionWriter(db),
         enrollment_events=enrollment_events,
         roster_notifier=roster_notifier,
         welcome_notifier=welcome_notifier,

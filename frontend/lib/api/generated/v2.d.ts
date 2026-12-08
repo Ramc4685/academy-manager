@@ -15467,6 +15467,8 @@ export interface components {
         };
         /** EditRosterAddRequest */
         EditRosterAddRequest: {
+            /** Amount Received Cents */
+            amount_received_cents?: number | null;
             /**
              * Billing Mode
              * @default payment_link

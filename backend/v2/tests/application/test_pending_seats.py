@@ -80,6 +80,14 @@ class FakeInvoicer:
     states: dict[str, str] = field(default_factory=dict)
     issued: list[dict[str, object]] = field(default_factory=list)
     voided: list[str] = field(default_factory=list)
+    sent: list[str] = field(default_factory=list)
+    in_flight: set[str] = field(default_factory=set)
+
+    async def send(self, invoice_id: str) -> None:
+        self.sent.append(invoice_id)
+
+    async def payment_in_flight(self, invoice_id: str) -> bool:
+        return invoice_id in self.in_flight
 
     async def issue(self, **kwargs: object) -> IssuedFirstMonth:
         self.issued.append(kwargs)
@@ -200,7 +208,7 @@ async def test_roster_add_holds_the_seat_and_creates_no_enrollment_until_paid() 
     assert outcome.enrollment_id is None and outcome.hold is not None
     assert stack.enrollments.rows == {}
     assert stack.sessions.reserved_seats["sess-1"] == 1
-    assert stack.invoicer.issued[0]["send"] is True
+    assert stack.invoicer.sent == [outcome.hold.invoice_id]  # emailed after the hold exists
     assert stack.invoicer.issued[0]["enrollment_id"] == outcome.hold.enrollment_id
     assert outcome.hold.expires_at == NOW + timedelta(hours=48)
 
@@ -347,3 +355,75 @@ async def test_crash_after_claim_is_finished_by_the_next_sweep() -> None:
 
     assert totals["activated"] == 1
     assert stack.enrollments.rows[outcome.hold.enrollment_id].status == "active"
+
+
+async def test_an_expiry_never_closes_a_hold_whose_payment_is_settling() -> None:
+    later = NOW + timedelta(hours=49)
+    stack = _stack(clock=lambda: later)
+    stack.hold._now = lambda: NOW
+    outcome = await _roster_add(stack).execute_pay_first(_cmd())
+    assert outcome.hold is not None
+    stack.invoicer.in_flight.add(outcome.hold.invoice_id or "")
+
+    totals = await stack.process.execute()
+
+    assert totals["expired"] == 0
+    assert stack.holds.rows[outcome.hold.hold_id].status == "pending"
+    assert stack.invoicer.voided == []
+    assert stack.sessions.reserved_seats["sess-1"] == 1
+
+
+async def test_a_void_that_fails_keeps_the_seat() -> None:
+    stack = _stack()
+    outcome = await _roster_add(stack).execute_pay_first(_cmd())
+    assert outcome.hold is not None
+
+    async def refuse(invoice_id: str, *, reason: str) -> None:
+        raise ValueError("void invoices cannot receive payments")
+
+    stack.invoicer.void = refuse  # type: ignore[method-assign]
+
+    assert await stack.cancel.execute(outcome.hold.hold_id) is False
+    assert stack.holds.rows[outcome.hold.hold_id].status == "pending"
+    assert stack.sessions.reserved_seats["sess-1"] == 1
+
+
+async def test_paid_hold_for_a_child_seated_another_way_never_makes_a_second_row() -> None:
+    stack = _stack()
+    stack.activate._sessions = stack.sessions
+    outcome = await _roster_add(stack).execute_pay_first(_cmd())
+    assert outcome.hold is not None
+    stack.enrollments.rows["enr-other"] = Enrollment(
+        enrollment_id="enr-other",
+        academy_id=ACAD,
+        session_id="sess-1",
+        student_id="st-1",
+        status="active",
+    )
+    stack.invoicer.states[outcome.hold.invoice_id or ""] = "paid"
+
+    await stack.process.execute()
+
+    assert list(stack.enrollments.rows) == ["enr-other"]
+    assert stack.holds.rows[outcome.hold.hold_id].status == "cancelled"
+    assert stack.sessions.reserved_seats["sess-1"] == 0
+
+
+async def test_a_reused_invoice_is_never_voided_by_the_hold() -> None:
+    stack = _stack()
+
+    async def existing(**kwargs: object) -> IssuedFirstMonth:
+        stack.invoicer.states["inv-old"] = "unpaid"
+        return IssuedFirstMonth(
+            invoice_id="inv-old", amount_cents=5_000, period="2026-12", owns_invoice=False
+        )
+
+    stack.invoicer.issue = existing  # type: ignore[method-assign]
+    result = await stack.hold.execute(
+        HoldSeatCommand(
+            session_id="sess-1", student_id="st-1", parent_id="p-1", source="waitlist_offer"
+        )
+    )
+
+    assert await stack.cancel.execute(result.hold.hold_id) is True
+    assert stack.invoicer.voided == []

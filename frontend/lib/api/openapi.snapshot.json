@@ -19172,6 +19172,18 @@
       },
       "EditRosterAddRequest": {
         "properties": {
+          "amount_received_cents": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Received Cents"
+          },
           "billing_mode": {
             "default": "payment_link",
             "enum": [

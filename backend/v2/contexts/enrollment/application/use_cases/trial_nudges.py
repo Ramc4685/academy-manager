@@ -48,6 +48,9 @@ NO_SHOW_LOOKBACK = timedelta(days=30)
 
 #: A "Came" is followed up once this long has passed (the next morning's run).
 ATTENDED_FOLLOW_UP_AFTER = timedelta(hours=12)
+#: ...and only for a "Came" this recent, so the first run after deploy does
+#: not mail every family who ever came to a trial.
+ATTENDED_LOOKBACK = timedelta(days=7)
 
 TRIAL_REMINDER_KEY = "trial_reminder"
 TRIAL_NO_SHOW_KEY = "trial_no_show"
@@ -209,7 +212,7 @@ class SendTrialNoShowFollowUps:
         ):
             return False
         marked_at = ensure_utc(trial.outcome_at)
-        if not (local_now - NO_SHOW_LOOKBACK <= marked_at <= local_now - ATTENDED_FOLLOW_UP_AFTER):
+        if not (local_now - ATTENDED_LOOKBACK <= marked_at <= local_now - ATTENDED_FOLLOW_UP_AFTER):
             return False
         if trial.student_id and self._roster is not None:
             return not await self._roster.is_on_roster(trial.requested_session_id, trial.student_id)

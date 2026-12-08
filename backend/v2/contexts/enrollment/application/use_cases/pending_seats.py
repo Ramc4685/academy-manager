@@ -35,7 +35,7 @@ from backend.v2.contexts.enrollment.application.terminal_dependents import (
     notify_roster_change,
 )
 from backend.v2.contexts.enrollment.domain.events import EnrollmentLifecycleEvent
-from backend.v2.contexts.enrollment.domain.models import Enrollment
+from backend.v2.contexts.enrollment.domain.models import LIVE, Enrollment
 from backend.v2.contexts.enrollment.domain.pending_seat import (
     PAYMENT_HOLD_WINDOW,
     PendingSeat,
@@ -57,6 +57,12 @@ class IssuedFirstMonth(BaseModel):
     invoice_id: str | None
     amount_cents: int
     period: str
+    #: Set when the month was already paid at online checkout (waitlisted
+    #: registration): activation stamps ``period`` as a skip period.
+    checkout_payment_id: str | None = None
+    #: False when the hold waits on an invoice that existed before it (a
+    #: re-activated row's unpaid month): never voided by the hold.
+    owns_invoice: bool = True
 
 
 class FirstMonthInvoicer(Protocol):
@@ -71,6 +77,7 @@ class FirstMonthInvoicer(Protocol):
         parent_id: str,
         due_at: datetime,
         send: bool,
+        source: str = "roster_add",
     ) -> IssuedFirstMonth:
         """Price and open the first month's invoice under ``enrollment_id``;
         when ``send``, email the family the pay link."""
@@ -79,6 +86,20 @@ class FirstMonthInvoicer(Protocol):
         """``paid``, ``unpaid``, ``partially_paid``, ``void`` or None if gone."""
 
     async def void(self, invoice_id: str, *, reason: str) -> None: ...
+
+    async def send(self, invoice_id: str) -> None:
+        """Email the family the pay link (after the hold is recorded)."""
+
+    async def payment_in_flight(self, invoice_id: str) -> bool:
+        """True while a payment on the invoice is still settling (bank debit)."""
+
+
+class ActivationBilling(Protocol):
+    """Billing follow-up once a held seat becomes a row: mark a month paid at
+    checkout as skipped, and bill a month whose generation already ran while
+    the seat was held (a hold that straddled billing day)."""
+
+    async def after_activation(self, hold: PendingSeat) -> None: ...
 
 
 class PendingSeatRepository(Protocol):
@@ -161,7 +182,8 @@ class HoldSeatForPayment:
             student_id=cmd.student_id,
             parent_id=cmd.parent_id,
             due_at=expires_at,
-            send=cmd.send_invoice,
+            send=False,
+            source=cmd.source,
         )
         hold = PendingSeat(
             hold_id=str(new_ulid()),
@@ -177,6 +199,8 @@ class HoldSeatForPayment:
             invoice_id=issued.invoice_id,
             amount_cents=issued.amount_cents,
             period=issued.period,
+            checkout_payment_id=issued.checkout_payment_id,
+            owns_invoice=issued.owns_invoice,
             expires_at=expires_at,
             created_at=now,
             created_by=cmd.actor_id,
@@ -184,13 +208,31 @@ class HoldSeatForPayment:
         try:
             await self._holds.add(hold)
         except BaseException:
-            if issued.invoice_id:
+            if issued.invoice_id and issued.owns_invoice:
                 await _void_quietly(self._invoicer, issued.invoice_id, "hold_not_recorded")
             raise
         if issued.invoice_id is None:
-            # Nothing to pay this month: seat them now; next month bills.
-            activated = await self._activate.execute(hold.hold_id, reason="nothing_due")
+            # Nothing to pay this month: seat them now; next month bills. The
+            # hold is recorded and owns the seat, so a failure here must not
+            # reach the caller (which would give the seat back): the sweep
+            # reads an invoice-less hold as paid and finishes it.
+            try:
+                activated = await self._activate.execute(hold.hold_id, reason="nothing_due")
+            except Exception:
+                log.exception(
+                    "enrollment.pending_seat_activate_failed", extra={"hold_id": hold.hold_id}
+                )
+                activated = None
             return HoldSeatResult(hold=hold, activated_enrollment_id=activated)
+        if cmd.send_invoice:
+            # Sent only once the hold exists: a duplicate-add loser never
+            # emails a link to an invoice it then voids.
+            try:
+                await self._invoicer.send(issued.invoice_id)
+            except Exception:
+                log.exception(
+                    "enrollment.pending_seat_send_failed", extra={"hold_id": hold.hold_id}
+                )
         return HoldSeatResult(hold=hold)
 
 
@@ -207,8 +249,12 @@ class ActivatePendingSeat:
         enrollment_events: EnrollmentEventRepository | None = None,
         roster_notifier: RosterChangeNotifier | None = None,
         welcome_notifier: EnrollmentWelcomeNotifier | None = None,
+        billing: ActivationBilling | None = None,
+        sessions: SeatReleaser | None = None,
         clock: Clock = lambda: datetime.now(UTC),
     ) -> None:
+        self._billing = billing
+        self._sessions = sessions
         self._holds = holds
         self._enrollments = enrollments
         self._academy_id = academy_id
@@ -229,13 +275,40 @@ class ActivatePendingSeat:
         elif hold.status != "activating":
             return None
         now = self._now()
+        live = await self._enrollments.find_for_session_student(hold.session_id, hold.student_id)
+        if live is not None and live.status in LIVE and live.enrollment_id != hold.enrollment_id:
+            # Seated another way while the link was out (free add, online
+            # registration, copy class). Never a second row: close the hold,
+            # give its seat back, and flag the payment for staff to refund.
+            await self._holds.transition(
+                hold_id,
+                expected="activating",
+                to="cancelled",
+                updates={"ended_at": now, "end_reason": "already_enrolled"},
+            )
+            if self._sessions is not None:
+                try:
+                    await self._sessions.release_seat(hold.session_id)
+                except Exception:
+                    log.exception(
+                        "enrollment.pending_seat_release_failed", extra={"hold_id": hold_id}
+                    )
+            log.error(
+                "enrollment.pending_seat_paid_but_already_enrolled",
+                extra={
+                    "hold_id": hold_id,
+                    "invoice_id": hold.invoice_id,
+                    "enrollment_id": live.enrollment_id,
+                },
+            )
+            return None
         if hold.reactivates_existing:
             await self._enrollments.update_status(hold.enrollment_id, "active")
         else:
-            # created_at = activation: the monthly run's first-month sweep
-            # finds a row activated in a later month than its paid one and
-            # bills that month from today, and sees the paid month's invoice
-            # (same enrollment id) as already billed.
+            # created_at = activation. The paid month's invoice carries this
+            # id, so the monthly run sees that month as billed; a month whose
+            # run already happened while the seat was held is billed by
+            # ``ActivationBilling``.
             await self._enrollments.create_if_absent(
                 Enrollment(
                     enrollment_id=hold.enrollment_id,
@@ -249,6 +322,11 @@ class ActivatePendingSeat:
         await self._holds.transition(
             hold_id, expected="activating", to="activated", updates={"activated_at": now}
         )
+        if self._billing is not None:
+            try:
+                await self._billing.after_activation(hold)
+            except Exception:
+                log.exception("enrollment.pending_seat_billing_failed", extra={"hold_id": hold_id})
         await self._after_activation(hold, now=now, reason=reason)
         return hold.enrollment_id
 
@@ -324,8 +402,23 @@ class CancelPendingSeat:
         if hold is None or hold.status != "pending":
             return False
         to = "expired" if reason == "expired" else "cancelled"
-        # Status first (CAS), seat second: a payment racing this either wins
-        # the CAS (and activates) or finds the hold closed.
+        # Money first. A paid, part-paid or still-settling invoice keeps its
+        # seat (the sweep activates it, or staff decide). Otherwise void it
+        # BEFORE closing the hold: a void refuses an invoice with money on it,
+        # so a payment that landed a moment ago stops the cancel here instead
+        # of leaving money taken with the seat given away.
+        if hold.invoice_id:
+            state = await self._invoicer.invoice_state(hold.invoice_id)
+            if state in ("paid", "partially_paid"):
+                return False
+            if await self._invoicer.payment_in_flight(hold.invoice_id):
+                return False
+            if state != "void" and hold.owns_invoice:
+                try:
+                    await self._invoicer.void(hold.invoice_id, reason=f"pay_first_{to}")
+                except Exception:
+                    log.exception("enrollment.pending_seat_void_failed", extra={"hold_id": hold_id})
+                    return False
         if not await self._holds.transition(
             hold_id,
             expected="pending",
@@ -337,8 +430,6 @@ class CancelPendingSeat:
             await self._sessions.release_seat(hold.session_id)
         except Exception:
             log.exception("enrollment.pending_seat_release_failed", extra={"hold_id": hold_id})
-        if hold.invoice_id:
-            await _void_quietly(self._invoicer, hold.invoice_id, f"pay_first_{to}")
         if hold.waitlist_id and self._waitlist is not None:
             try:
                 await self._waitlist.transition_status(

@@ -11,6 +11,9 @@ PR: TBD
 - A trial marked "Came" now gets one email the next morning inviting the family to register and pay the first month. It is skipped when the family already registered or the child is already on that class. It respects the academy's trial nudges switch and the family's email preferences.
 - Admins can list a class's held seats and cancel a payment link (`GET /admin/sessions/{id}/pending-seats`, `POST /admin/pending-seats/{id}/cancel`).
 
+- Safety rules: a hold whose payment is still settling (bank debit) is never expired; the invoice is voided before the seat is freed, so a payment that just landed stops the expiry. A child seated another way while a link was out is never given a second row: the hold closes and the payment is logged for a refund. A hold that spans billing day bills the new month at activation. "Record payment" checks the amount staff took against the first month and frees the seat if the record fails.
+- A held seat never reclaims another family's held seat (no SeatBroker for unpaid holds).
+
 ## Defaults to confirm
 - Seat hold window: 48 hours (`PAYMENT_HOLD_WINDOW`).
 - Coach roster add stays blocked; coaches cannot add students.
@@ -23,5 +26,5 @@ PR: TBD
 
 ## Risk / rollback
 - A held seat counts against capacity, like a waitlist offer. A class full of unpaid holds shows as full until they expire.
-- A family paying after the hold expired pays a voided invoice's pay link only if Stripe lets them; the void closes it. Watch for paid-but-unseated reports.
+- Watch the `enrollment.pending_seat_paid_but_already_enrolled` log: each one is a paid first month to refund.
 - Rollback is a plain revert. Open holds then stay in `pending_seats` with their seats counted; cancel them first, or release seats by hand.
