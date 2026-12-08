@@ -56,6 +56,7 @@
       "controls": {
         "buttons": [
           "Sign in",
+          "Find your academy",
           "Register",
           "Book a free trial",
           "See classes and prices",
@@ -89,6 +90,7 @@
       ],
       "acceptance": [
         "Primary auth navigation works",
+        "Find your academy opens the picker from the product homepage",
         "No framework error overlay",
         "On a product host (academy.courtmastr.com) / renders the CourtMastr landing page without calling the public API",
         "On a tenant host / renders the academy page from GET /api/v2/public/academy with Book a free trial as the primary action",
@@ -2977,6 +2979,7 @@
         "invalid credentials",
         "unverified email",
         "redirecting",
+        "empty query on the product host opens the academy picker",
         "notice",
         "error state",
         "validation error"
@@ -2988,6 +2991,7 @@
       ],
       "acceptance": [
         "Seeded admin, coach, and parent can sign in",
+        "Academy-specific return paths on the product host open the sign-in form and keep their original destination",
         "Wrong-role users are redirected with notice",
         "Workflow evidence: \"Email/password sign-in\" completes for the public route /login with real-user evidence and no framework or runtime errors.",
         "Workflow evidence: \"Google sign-in\" completes for the public route /login with real-user evidence and no framework or runtime errors.",
