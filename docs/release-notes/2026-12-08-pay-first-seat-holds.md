@@ -8,6 +8,7 @@ PR: TBD
 - Confirming a waitlist offer works the same way: the seat is held and the family is sent to pay the first month. A family that already paid that month at online checkout is not charged again.
 - A class with no price set refuses "Send payment link" and "Record payment". Set the price first, or add a free seat.
 - A month with nothing left to bill (no classes left) seats the student at once. The monthly run bills the next month as usual.
+- A trial marked "Came" now gets one email the next morning inviting the family to register and pay the first month. It is skipped when the family already registered or the child is already on that class. It respects the academy's trial nudges switch and the family's email preferences.
 - Admins can list a class's held seats and cancel a payment link (`GET /admin/sessions/{id}/pending-seats`, `POST /admin/pending-seats/{id}/cancel`).
 
 ## Defaults to confirm

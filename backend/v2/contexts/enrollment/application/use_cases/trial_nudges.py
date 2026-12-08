@@ -13,7 +13,11 @@ claim, the win-back pattern):
 * ``SendTrialNoShowFollowUps`` (``send_trial_no_show_follow_ups``, 10:00
   local): a trial marked "Didn't come" gets one re-engagement email a few
   days later, unless the family has since booked another trial or
-  registered (``linked_application_id``).
+  registered (``linked_application_id``). The same job sends a trial marked
+  "Came" one invitation to register and pay (pay-first, 2026-12-08), the
+  morning after, unless the family registered or the child is already on
+  that class's roster. A trial is one free class: without this nothing
+  told a family who came that the next class needs a registration.
 
 Both respect the academy's ``notifications.trial_nudges_enabled`` switch,
 read with a default of on like win-back. The parent is a user, so the mail
@@ -42,8 +46,12 @@ NO_SHOW_FOLLOW_UP_AFTER = timedelta(days=3)
 #: must not mail every no-show in history when it comes back).
 NO_SHOW_LOOKBACK = timedelta(days=30)
 
+#: A "Came" is followed up once this long has passed (the next morning's run).
+ATTENDED_FOLLOW_UP_AFTER = timedelta(hours=12)
+
 TRIAL_REMINDER_KEY = "trial_reminder"
 TRIAL_NO_SHOW_KEY = "trial_no_show"
+TRIAL_ATTENDED_KEY = "trial_attended"
 
 
 def reminder_nudge_key(occurrence_id: str) -> str:
@@ -68,6 +76,12 @@ class TrialNudgeNotifier(Protocol):
     async def trial_reminder(self, *, trial: TrialRequest, local_start: datetime) -> SendResult: ...
 
     async def trial_no_show(self, *, trial: TrialRequest) -> SendResult: ...
+
+    async def trial_attended(self, *, trial: TrialRequest) -> SendResult: ...
+
+
+class TrialRosterCheck(Protocol):
+    async def is_on_roster(self, session_id: str, student_id: str) -> bool: ...
 
 
 class SendTrialReminders:
@@ -136,17 +150,31 @@ class SendTrialNoShowFollowUps:
         send_repo: SendClaimRepository,
         notifier: TrialNudgeNotifier,
         switch: TrialNudgeSwitch,
+        roster: TrialRosterCheck | None = None,
     ) -> None:
         self._trials = trials
         self._send_repo = send_repo
         self._notifier = notifier
         self._switch = switch
+        self._roster = roster
 
     async def execute(self, *, academy_id: str, local_now: datetime) -> int:
         if not await self._switch.is_enabled(academy_id):
             return 0
         results: list[SendResult | None] = []
-        for trial in await self._trials.list_by_status("completed"):
+        completed = await self._trials.list_by_status("completed")
+        for trial in completed:
+            if await self._should_invite_to_register(trial, local_now=local_now):
+                results.append(
+                    await send_once(
+                        self._send_repo,
+                        academy_id=academy_id,
+                        subject_id=trial.request_id,
+                        nudge_key=TRIAL_ATTENDED_KEY,
+                        send=partial(self._notifier.trial_attended, trial=trial),
+                    )
+                )
+        for trial in completed:
             if (
                 trial.outcome != "no_show"
                 or trial.linked_application_id
@@ -171,6 +199,21 @@ class SendTrialNoShowFollowUps:
                 )
             )
         return sent_count(results)
+
+    async def _should_invite_to_register(self, trial: TrialRequest, *, local_now: datetime) -> bool:
+        if (
+            trial.outcome != "came"
+            or trial.linked_application_id
+            or trial.outcome_at is None
+            or trial.parent_user_id is None  # website guest: no account to pay from
+        ):
+            return False
+        marked_at = ensure_utc(trial.outcome_at)
+        if not (local_now - NO_SHOW_LOOKBACK <= marked_at <= local_now - ATTENDED_FOLLOW_UP_AFTER):
+            return False
+        if trial.student_id and self._roster is not None:
+            return not await self._roster.is_on_roster(trial.requested_session_id, trial.student_id)
+        return True
 
     async def _family_moved_on(self, trial: TrialRequest) -> bool:
         """A later trial request by the same parent that was not denied: the
