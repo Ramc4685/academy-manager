@@ -115,7 +115,7 @@ test.describe("real-backend journeys", () => {
     const amount = 4202;
     const klass = await createDailyClass(request, adminToken, coachId, "invoice", amount);
     const enrollmentId = await enroll(request, adminToken, klass.sessionId, family);
-    const invoice = await billAndSend(request, adminToken, enrollmentId, academyMonth(0));
+    const invoice = await billAndSend(request, adminToken, enrollmentId, academyMonth(1));
     expect(invoice.total_cents).toBe(amount);
 
     const parentToken = await idToken(request, family.parent);
@@ -143,7 +143,7 @@ test.describe("real-backend journeys", () => {
     const amount = 4303;
     const klass = await createDailyClass(request, adminToken, coachId, "payment", amount);
     const enrollmentId = await enroll(request, adminToken, klass.sessionId, family);
-    const invoice = await billAndSend(request, adminToken, enrollmentId, academyMonth(0));
+    const invoice = await billAndSend(request, adminToken, enrollmentId, academyMonth(1));
 
     const paid: { invoice_status: string; balance_due_cents: number } = await api(
       request,
@@ -253,7 +253,7 @@ test.describe("real-backend journeys", () => {
     const amount = 4505;
     const klass = await createDailyClass(request, adminToken, coachId, "isolation", amount);
     const theirEnrollment = await enroll(request, adminToken, klass.sessionId, theirs);
-    const theirInvoice = await billAndSend(request, adminToken, theirEnrollment, academyMonth(0));
+    const theirInvoice = await billAndSend(request, adminToken, theirEnrollment, academyMonth(1));
 
     const myToken = await idToken(request, mine.parent);
     // Direct reads of the other family's records are refused (404, existence
@@ -288,7 +288,12 @@ test.describe("real-backend journeys", () => {
     const amount = 4606;
     const klass = await createDailyClass(request, adminToken, coachId, "withdraw", amount);
     const enrollmentId = await enroll(request, adminToken, klass.sessionId, family);
-    const thisMonth = await billAndSend(request, adminToken, enrollmentId, academyMonth(0));
+    // This month is the first month, paid at the desk when the seat was added.
+    const parentToken = await idToken(request, family.parent);
+    const thisMonth = (await parentInvoices(request, parentToken)).find(
+      (i) => i.enrollment_id === enrollmentId && i.period === academyMonth(0),
+    );
+    expect(thisMonth, "first month invoiced at enrollment").toBeTruthy();
     // Next month was already drafted before the family left.
     const nextMonth: { invoice_id: string } = await api(
       request,
@@ -298,7 +303,6 @@ test.describe("real-backend journeys", () => {
       { period: academyMonth(1) },
     );
 
-    const parentToken = await idToken(request, family.parent);
     expect(await liveEnrollmentIds(request, parentToken)).toContain(enrollmentId);
 
     await api(request, adminToken, "POST", `/admin/enrollments/${enrollmentId}/withdraw`, {
@@ -311,7 +315,7 @@ test.describe("real-backend journeys", () => {
     // month can be billed for the dropped enrollment.
     const invoices = await parentInvoices(request, parentToken);
     expect(invoices.find((i) => i.invoice_id === nextMonth.invoice_id)?.status).toBe("void");
-    expect(invoices.find((i) => i.invoice_id === thisMonth.invoice_id)?.status).not.toBe("void");
+    expect(invoices.find((i) => i.invoice_id === thisMonth!.invoice_id)?.status).not.toBe("void");
     const later = await apiRaw(
       request,
       adminToken,
