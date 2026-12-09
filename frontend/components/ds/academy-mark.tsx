@@ -1,3 +1,7 @@
+"use client";
+
+import { useState } from "react";
+
 import { monogram, safeHttpsUrl } from "@/lib/public-page/format";
 
 /**
@@ -9,7 +13,8 @@ import { monogram, safeHttpsUrl } from "@/lib/public-page/format";
  * (`safeHttpsUrl`, shared with the public tenant page) — never a raw,
  * unvalidated URL, and never `http:`/`javascript:`/any other scheme. Every
  * other case — no logo, or a rejected URL — falls back to a monogram built
- * from the academy name (`monogram`, same helper the public page uses).
+ * from the academy name (`monogram`, same helper the public page uses), and
+ * so does a logo that fails to load. The logo request sends no referrer.
  */
 interface AcademyMarkProps {
   name: string;
@@ -32,14 +37,21 @@ export function AcademyMark({
 }: AcademyMarkProps) {
   const label = (name ?? "").trim() || "Academy";
   const src = safeHttpsUrl(logoUrl);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
-  if (src) {
+  if (src && src !== failedSrc) {
     return (
       <img
         src={src}
         alt={label}
         width={size}
         height={size}
+        referrerPolicy="no-referrer"
+        onError={() => setFailedSrc(src)}
+        // A logo that failed before hydration never fires onError; catch it on mount.
+        ref={(el) => {
+          if (el?.complete && el.naturalWidth === 0) setFailedSrc(src);
+        }}
         className={className}
         style={{
           width: size,

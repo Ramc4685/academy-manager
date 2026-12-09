@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+
 import { publicPageBrand } from "@/lib/public-page/metadata";
 import { loadPublicAcademyPage } from "@/lib/public-page/server-fetch";
 
@@ -8,8 +10,16 @@ import LoginPage from "./login-client";
  * mark on an academy host (`CourtMastr` on the platform host, unchanged).
  * Shares the same cached per-request read `/` and its metadata use.
  */
-export default async function Login() {
+export default async function Login({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { result } = await loadPublicAcademyPage();
+  // Existing redirects and auth callbacks carry state on the original host.
+  if (result.kind === "platform" && Object.keys(await searchParams).length === 0) {
+    redirect("/app");
+  }
   const academy = publicPageBrand(result);
   return (
     <LoginPage

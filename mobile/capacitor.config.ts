@@ -16,13 +16,23 @@ if (process.env.MOBILE_RELEASE === "1" && !serverUrl.startsWith("https://")) {
 // start with server.url as external and opens it in Safari (sign-out did exactly that
 // when the path lived here).
 const origin = new URL(serverUrl).origin;
-// The web app offers native Google/Apple sign-in only when the user agent carries this
-// marker (frontend/lib/auth/native-sign-in.ts). A build is marked only if it bundles its
-// Firebase config, so older builds and Android (no google-services.json yet) keep Google hidden.
+const HUB_HOST = "academy.courtmastr.com";
+const BLNO_HOST = "blno-academy.courtmastr.com";
+const DEMO_HOST = "demo-academy.courtmastr.com";
+const IN_APP_ACADEMY_HOSTS = [HUB_HOST, BLNO_HOST, DEMO_HOST];
+const hasProductionHub = IN_APP_ACADEMY_HOSTS.some((host) => origin === `https://${host}`);
+
+const ACADEMY_HUB_MARKER = "CourtMastrHub/1";
 const NATIVE_AUTH_MARKER = "CourtMastrNativeAuth/1";
-// Paths are relative to mobile/, where every `cap` command runs.
-const nativeAuthMarker = (configFile: string) =>
-  existsSync(configFile) ? NATIVE_AUTH_MARKER : undefined;
+
+// Keep local builds pointed at their own login. Native Google/Apple has its
+// own capability, based on the Firebase config bundled into the build.
+function appUserAgent(configFile: string): string | undefined {
+  const markers = [];
+  if (hasProductionHub) markers.push(ACADEMY_HUB_MARKER);
+  if (existsSync(configFile)) markers.push(NATIVE_AUTH_MARKER);
+  return markers.join(" ") || undefined;
+}
 
 const config: CapacitorConfig = {
   appId: "com.courtmastr.academy",
@@ -33,16 +43,17 @@ const config: CapacitorConfig = {
   server: {
     url: origin,
     // Not `/` (the marketing landing on the product host): /post-login sends signed-in
-    // users to their home and everyone else to /login.
+    // users to their home and signed-out users to the academy picker in production.
     // iOS refuses to start unless www/post-login exists locally, even though the
     // page itself comes from the server; www/post-login/ is that placeholder.
     appStartPath: "/post-login",
     cleartext: serverUrl.startsWith("http://"),
-    // Hosts not listed here open in the system browser, which would strand
-    // Stripe Checkout's success_url outside the app.
-    // Exact hosts only: every allowed host gets the native bridge. Sign-in runs natively.
-    // demo-academy.courtmastr.com: the login page links app reviewers to the demo academy.
-    allowNavigation: ["checkout.stripe.com", "demo-academy.courtmastr.com"],
+    // Exact hosts only. These academy hosts also appear in WKAppBoundDomains
+    // so iOS keeps its service worker. Other academy hosts open in the browser.
+    allowNavigation: [
+      "checkout.stripe.com",
+      ...(hasProductionHub ? IN_APP_ACADEMY_HOSTS : [DEMO_HOST]),
+    ],
   },
   plugins: {
     // The web Firebase SDK owns the session; the native SDKs only collect the
@@ -56,12 +67,12 @@ const config: CapacitorConfig = {
     PrivacyScreen: { enable: false, preventScreenshots: false },
   },
   ios: {
-    appendUserAgent: nativeAuthMarker("ios/App/App/GoogleService-Info.plist"),
+    appendUserAgent: appUserAgent("ios/App/App/GoogleService-Info.plist"),
     // Service workers in WKWebView need App-Bound Domains (WKAppBoundDomains in Info.plist).
     limitsNavigationsToAppBoundDomains: true,
   },
   android: {
-    appendUserAgent: nativeAuthMarker("android/app/google-services.json"),
+    appendUserAgent: appUserAgent("android/app/google-services.json"),
   },
   // Both Capawesome Firebase plugins' READMEs require this to avoid a SwiftPM
   // package identity collision (capawesome-team/capacitor-firebase#959).

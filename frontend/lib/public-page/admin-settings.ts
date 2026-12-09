@@ -33,6 +33,7 @@ export const COACH_DISPLAY_LABEL: Record<PublicCoachDisplay, string> = {
 
 export interface PublicPageForm {
   published: boolean;
+  directory_listed: boolean;
   show_price: boolean;
   show_availability: boolean;
   price_period_default: PublicPricePeriod;
@@ -63,6 +64,7 @@ export function toPublicPageForm(
 ): PublicPageForm {
   return {
     published: view?.published ?? false,
+    directory_listed: view?.directory_listed ?? false,
     show_price: view?.show_price ?? true,
     show_availability: view?.show_availability ?? true,
     price_period_default: view?.price_period_default ?? "month",
@@ -81,6 +83,9 @@ export function publicPagePayload(
 ): UpdateAdminPublicPageSettingsRequest {
   const payload: UpdateAdminPublicPageSettingsRequest = {};
   if (form.published !== original.published) payload.published = form.published;
+  if (form.directory_listed !== original.directory_listed) {
+    payload.directory_listed = form.directory_listed;
+  }
   if (form.show_price !== original.show_price) payload.show_price = form.show_price;
   if (form.show_availability !== original.show_availability) {
     payload.show_availability = form.show_availability;

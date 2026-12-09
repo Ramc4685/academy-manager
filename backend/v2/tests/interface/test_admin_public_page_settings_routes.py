@@ -27,6 +27,7 @@ URL = "/api/v2/admin/academy/public-page"
 
 DEFAULTS = {
     "published": False,
+    "directory_listed": False,
     "show_price": True,
     "show_availability": True,
     "price_period_default": "month",
@@ -365,3 +366,37 @@ def test_theme_and_seat_threshold_save_and_read_back(db: Any) -> None:
     # Only the two keys sent were stored; 0 is stored, not treated as unset.
     stored = _stored(db, ACADEMY)
     assert stored == {"theme": "showcase", "seats_left_threshold": 0}
+
+
+def test_owner_lists_the_academy_in_the_directory(db: Any) -> None:
+    with _client(db, roles=("owner", "admin")) as client:
+        res = client.patch(URL, json={"directory_listed": True})
+    assert res.status_code == 200, res.text
+    assert res.json()["directory_listed"] is True
+    assert _stored(db, ACADEMY) == {"directory_listed": True}
+    academy = asyncio.run(db["academies"].find_one({"academy_id": ACADEMY}))
+    assert academy["directory_listing_independent"] is True
+    assert _stored(db, OTHER) == {"published": True, "price_period_default": "term"}
+
+
+def test_admin_cannot_change_the_directory_listing(db: Any) -> None:
+    with _client(db, roles=("admin",)) as client:
+        res = client.patch(URL, json={"directory_listed": True, "show_price": False})
+    assert res.status_code == 403, res.text
+    # Nothing written, not even the other key in the same request.
+    assert _stored(db, ACADEMY) is None
+
+
+def test_admin_sending_the_directory_listing_at_all_is_403(db: Any) -> None:
+    with _client(db, roles=("admin",)) as client:
+        refused = client.patch(URL, json={"directory_listed": False, "show_price": False})
+        saved = client.patch(URL, json={"show_price": False})
+    assert refused.status_code == 403, refused.text
+    assert saved.status_code == 200, saved.text
+
+
+def test_directory_listing_must_be_a_real_boolean(db: Any) -> None:
+    with _client(db, roles=("owner", "admin")) as client:
+        res = client.patch(URL, json={"directory_listed": "yes"})
+    assert res.status_code == 422, res.text
+    assert _stored(db, ACADEMY) is None

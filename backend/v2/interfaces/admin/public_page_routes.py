@@ -13,7 +13,9 @@
 * ``PATCH /admin/academy/public-page``: partial update; only sent keys
   change (Lane B5). Also carries the landing-page content: hero photo,
   about text, highlights, gallery (consent stamped server-side), coach
-  profiles (coaches of this academy only) and FAQs.
+  profiles (coaches of this academy only) and FAQs. ``directory_listed``
+  (the cross-academy directory) is owner-only: an admin who sends it gets
+  a 403.
 
 All ``require_persona("admin")``: none moves money. Tenant from the request's
 tenant scope, never from the body; another academy's program or class is a
@@ -56,6 +58,7 @@ from backend.v2.contexts.identity.application.public_page_settings import (
     PublicPageTheme,
     UpdatePublicPageSettings,
 )
+from backend.v2.interfaces.admin.owner_gate import ensure_owner_for_directory_listing
 from backend.v2.shared.auth.claims import AuthClaims
 from backend.v2.shared.http import require_persona
 
@@ -269,6 +272,7 @@ class PublicPageSettingsView(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     published: bool
+    directory_listed: bool = False
     show_price: bool
     show_availability: bool
     price_period_default: PricePeriod
@@ -297,6 +301,8 @@ class UpdatePublicPageSettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     published: StrictBool | None = None
+    #: Owner only (403 for an admin who changes it).
+    directory_listed: StrictBool | None = None
     show_price: StrictBool | None = None
     show_availability: StrictBool | None = None
     price_period_default: PricePeriod | None = None
@@ -441,8 +447,13 @@ async def update_public_page_settings(
 ) -> PublicPageSettingsView:
     # ``null`` only clears the privacy link: a switch or the price period sent
     # as null fails the use case's own validation (422), never "reset".
+    changes = _changes(body)
+    # Owner whenever sent (the panel sends only changed keys); comparing with
+    # the stored value first would race an owner's concurrent save.
+    if "directory_listed" in changes:
+        ensure_owner_for_directory_listing(claims)
     settings = await services.update_public_page_settings.execute(
-        claims.academy_id, _changes(body), actor_id=claims.user_id
+        claims.academy_id, changes, actor_id=claims.user_id
     )
     address = await services.get_public_page_address.execute(claims.academy_id)
     return _settings_view(settings, address)

@@ -12,10 +12,25 @@ import {
   viewPageHref,
 } from "@/lib/public-page/admin-settings";
 
+function toViewDefaults() {
+  return {
+    published: false,
+    show_price: true,
+    show_availability: true,
+    price_period_default: "month" as const,
+    trials_open: true,
+    privacy_notice_url: null,
+    theme: "floodlit" as const,
+    seats_left_threshold: 3,
+    public_url: null,
+  };
+}
+
 describe("toPublicPageForm", () => {
   it("falls back to the domain defaults before the settings load", () => {
     expect(toPublicPageForm(null)).toEqual({
       published: false,
+      directory_listed: false,
       show_price: true,
       show_availability: true,
       price_period_default: "month",
@@ -25,6 +40,14 @@ describe("toPublicPageForm", () => {
       self_book_trials: false,
       trial_guest_cap: 2,
     });
+  });
+
+  it("sends the directory listing only when changed", () => {
+    const original = toPublicPageForm(null);
+    expect(publicPagePayload(original, { ...original, directory_listed: true })).toEqual({
+      directory_listed: true,
+    });
+    expect(toPublicPageForm({ ...toViewDefaults(), directory_listed: true }).directory_listed).toBe(true);
   });
 
   it("sends the self-booking switch and guest cap only when changed", () => {

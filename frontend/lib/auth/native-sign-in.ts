@@ -73,6 +73,22 @@ export function shouldOfferAppleSignIn(): boolean {
 
 interface NativeSignInResult {
   credential?: { idToken?: string; accessToken?: string; nonce?: string } | null;
+  /** With skipNativeAuth the plugin fills only `displayName`, from Apple's credential. */
+  user?: { displayName?: string | null } | null;
+}
+
+/**
+ * The name Apple handed over with this authorization, or null.
+ *
+ * Apple sends the user's name only on the FIRST authorization (and only if they
+ * chose to share it); it is never in the ID token. App Review (Guideline 4)
+ * forbids asking for it again, so the caller must keep it.
+ */
+export function appleDisplayName(result: NativeSignInResult): string | null {
+  const raw = result.user?.displayName;
+  if (typeof raw !== "string") return null;
+  const name = raw.replace(/\s+/g, " ").trim();
+  return name ? name : null;
 }
 
 export function toFirebaseCredential(
@@ -94,7 +110,13 @@ export function toFirebaseCredential(
   });
 }
 
-export async function nativeCredential(provider: NativeProvider): Promise<AuthCredential> {
+export interface NativeSignIn {
+  credential: AuthCredential;
+  /** Apple only, first authorization only; see appleDisplayName. */
+  displayName: string | null;
+}
+
+export async function nativeSignIn(provider: NativeProvider): Promise<NativeSignIn> {
   const { FirebaseAuthentication } = await import("@capacitor-firebase/authentication");
   // skipNativeAuth: the web SDK owns the session (cookies, BFF bridge); the
   // native SDK only collects the provider token.
@@ -102,5 +124,26 @@ export async function nativeCredential(provider: NativeProvider): Promise<AuthCr
     provider === "google"
       ? await FirebaseAuthentication.signInWithGoogle({ skipNativeAuth: true })
       : await FirebaseAuthentication.signInWithApple({ skipNativeAuth: true });
-  return toFirebaseCredential(provider, result);
+  return {
+    credential: toFirebaseCredential(provider, result),
+    displayName: provider === "apple" ? appleDisplayName(result) : null,
+  };
+}
+
+export async function nativeCredential(provider: NativeProvider): Promise<AuthCredential> {
+  return (await nativeSignIn(provider)).credential;
+}
+
+/** Firebase provider id for Sign in with Apple. */
+export const APPLE_PROVIDER_ID = "apple.com";
+
+/**
+ * True when the signed-in account is linked to Sign in with Apple. Apple
+ * already supplied (or deliberately withheld) the name and vouches for the
+ * email, so such an account must never be required to type either.
+ */
+export function isAppleAccount(
+  user: { providerData?: ReadonlyArray<{ providerId: string }> } | null | undefined
+): boolean {
+  return user?.providerData?.some((p) => p.providerId === APPLE_PROVIDER_ID) ?? false;
 }

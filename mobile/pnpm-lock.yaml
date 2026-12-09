@@ -11,6 +11,9 @@ overrides:
   '@grpc/grpc-js': '>=1.13.6'
   uuid: ^11.1.1
 
+patchedDependencies:
+  '@capacitor/android@8.5.1': 764bb62a92351c6259e7c649cd3873006cd7fc2a112b3720039d88eb446d6eb9
+
 importers:
 
   .:
@@ -26,7 +29,7 @@ importers:
         version: 8.5.2(@capacitor/core@8.5.1)(firebase@12.18.0)
       '@capacitor/android':
         specifier: 8.5.1
-        version: 8.5.1(@capacitor/core@8.5.1)
+        version: 8.5.1(patch_hash=764bb62a92351c6259e7c649cd3873006cd7fc2a112b3720039d88eb446d6eb9)(@capacitor/core@8.5.1)
       '@capacitor/core':
         specifier: 8.5.1
         version: 8.5.1
@@ -1196,7 +1199,7 @@ snapshots:
     optionalDependencies:
       firebase: 12.18.0
 
-  '@capacitor/android@8.5.1(@capacitor/core@8.5.1)':
+  '@capacitor/android@8.5.1(patch_hash=764bb62a92351c6259e7c649cd3873006cd7fc2a112b3720039d88eb446d6eb9)(@capacitor/core@8.5.1)':
     dependencies:
       '@capacitor/core': 8.5.1
 

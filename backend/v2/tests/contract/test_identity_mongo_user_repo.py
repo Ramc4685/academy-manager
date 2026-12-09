@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 
-from backend.v2.contexts.identity.domain.errors import RoleRevocationFailed
+from backend.v2.contexts.identity.domain.errors import RoleRevocationFailed, UserEmailUpdateFailed
 from backend.v2.contexts.identity.infrastructure import mongo_user_repo as user_repo_module
 from backend.v2.contexts.identity.infrastructure.mongo_user_repo import MongoUserRepository
 
@@ -313,6 +314,68 @@ async def test_user_repo_adds_parent_role_without_dropping_existing_roles(db) ->
     # Original tenant preserved on existing users; the new academy_id
     # argument is only honored on first insert (fixes #81).
     assert stored["academy_id"] == "academy-a"
+
+
+@pytest.mark.asyncio
+async def test_user_repo_stamps_email_confirmed_for_apple_registration(db) -> None:
+    repo = MongoUserRepository(db, default_academy_id="academy-a")
+
+    user = await repo.ensure_parent_user(
+        email="abc123@privaterelay.appleid.com",
+        display_name="Jane Appleseed",
+        firebase_uid="firebase-apple-1",
+        academy_id="academy-a",
+        email_confirmed=True,
+    )
+
+    assert user.email_confirmed_at is not None
+    assert user.display_name == "Jane Appleseed"
+
+
+@pytest.mark.asyncio
+async def test_user_repo_does_not_stamp_email_confirmed_by_default(db) -> None:
+    repo = MongoUserRepository(db, default_academy_id="academy-a")
+
+    user = await repo.ensure_parent_user(
+        email="parent@example.com",
+        display_name="Parent One",
+        firebase_uid="firebase-parent-1",
+        academy_id="academy-a",
+    )
+
+    assert user.email_confirmed_at is None
+
+
+@pytest.mark.asyncio
+async def test_user_repo_keeps_existing_email_confirmation_stamp(db) -> None:
+    from datetime import UTC, datetime
+
+    confirmed = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    await db["users"].insert_one(
+        {
+            "user_id": "parent-1",
+            "email": "relay@privaterelay.appleid.com",
+            "display_name": "Jane",
+            "roles": ["parent"],
+            "role": "parent",
+            "status": "active",
+            "is_active": True,
+            "academy_id": "academy-a",
+            "email_confirmed_at": confirmed,
+        }
+    )
+    repo = MongoUserRepository(db, default_academy_id="academy-a")
+
+    await repo.ensure_parent_user(
+        email="relay@privaterelay.appleid.com",
+        display_name="Jane",
+        firebase_uid="firebase-apple-2",
+        academy_id="academy-a",
+        email_confirmed=True,
+    )
+
+    stored = await db["users"].find_one({"user_id": "parent-1"})
+    assert stored["email_confirmed_at"].replace(tzinfo=UTC) == confirmed
 
 
 @pytest.mark.asyncio
@@ -647,6 +710,111 @@ async def test_changing_the_email_updates_firebase(db, monkeypatch) -> None:
 
     assert updated is not None and updated.email == "corrected@example.com"
     assert firebase.email_updates == [("fb-uid-9", "corrected@example.com")]
+
+
+class _FailingFirebase:
+    async def update_user_email(self, uid: str, email: str) -> None:
+        raise RuntimeError("firebase down")
+
+
+async def _seed_confirmed_parent(real_db) -> datetime:
+    confirmed_at = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
+    await real_db["users"].insert_one(
+        {
+            "user_id": "roster-parent-9",
+            "auth_uid": "fb-uid-9",
+            "firebase_uid": "fb-uid-9",
+            "email": "Parent@Example.com",
+            "normalized_email": "parent@example.com",
+            "display_name": "Parent Nine",
+            "role": "parent",
+            "roles": ["parent"],
+            "status": "active",
+            "academy_id": "academy-b",
+            "email_confirmed_at": confirmed_at,
+        }
+    )
+    await real_db["academy_memberships"].insert_one(
+        {
+            "membership_id": "m-parent-9",
+            "academy_id": "academy-b",
+            "user_id": "fb-uid-9",
+            "roles": ["parent"],
+            "status": "active",
+        }
+    )
+    return confirmed_at
+
+
+async def _edit_email(repo: MongoUserRepository, email: str):
+    from backend.v2.contexts.identity.application.use_cases.admin_directory import (
+        UpdateAdminUserCommand,
+    )
+
+    return await repo.update_admin_user(
+        "roster-parent-9",
+        UpdateAdminUserCommand(email=email, actor_id="admin-1", reason="edit"),
+        academy_id="academy-b",
+    )
+
+
+async def _confirmed_at(real_db):
+    doc = await real_db["users"].find_one({"user_id": "roster-parent-9"})
+    return doc.get("email_confirmed_at")
+
+
+@pytest.mark.asyncio
+async def test_staff_email_change_clears_the_old_confirmation(real_db, monkeypatch) -> None:
+    """The parent confirmed the old address, not the one staff typed in."""
+    monkeypatch.setattr(user_repo_module, "get_firebase_admin_adapter", _RecordingFirebase)
+    await _seed_confirmed_parent(real_db)
+    repo = MongoUserRepository(real_db, default_academy_id="academy-b")
+
+    await _edit_email(repo, "corrected@example.com")
+
+    doc = await real_db["users"].find_one({"user_id": "roster-parent-9"})
+    assert doc["email"] == "corrected@example.com"
+    assert "email_confirmed_at" not in doc
+
+
+@pytest.mark.asyncio
+async def test_cleared_confirmation_is_named_in_the_edit_audit(real_db, monkeypatch) -> None:
+    monkeypatch.setattr(user_repo_module, "get_firebase_admin_adapter", _RecordingFirebase)
+    await _seed_confirmed_parent(real_db)
+    repo = MongoUserRepository(real_db, default_academy_id="academy-b")
+
+    await _edit_email(repo, "corrected@example.com")
+
+    audit = await real_db["audit_logs"].find_one({"action": "user.edited"})
+    assert audit is not None
+    assert "email_confirmed_at" in audit["changed_keys"]
+    assert audit["after"]["email_confirmed_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_resubmitting_the_same_email_keeps_the_confirmation(real_db, monkeypatch) -> None:
+    monkeypatch.setattr(user_repo_module, "get_firebase_admin_adapter", _RecordingFirebase)
+    confirmed_at = await _seed_confirmed_parent(real_db)
+    repo = MongoUserRepository(real_db, default_academy_id="academy-b")
+
+    await _edit_email(repo, "PARENT@example.com")
+
+    stored = await _confirmed_at(real_db)
+    assert stored is not None and stored.replace(tzinfo=UTC) == confirmed_at
+
+
+@pytest.mark.asyncio
+async def test_failed_firebase_email_change_restores_the_confirmation(real_db, monkeypatch) -> None:
+    monkeypatch.setattr(user_repo_module, "get_firebase_admin_adapter", _FailingFirebase)
+    confirmed_at = await _seed_confirmed_parent(real_db)
+    repo = MongoUserRepository(real_db, default_academy_id="academy-b")
+
+    with pytest.raises(UserEmailUpdateFailed):
+        await _edit_email(repo, "corrected@example.com")
+
+    doc = await real_db["users"].find_one({"user_id": "roster-parent-9"})
+    assert doc["email"] == "Parent@Example.com"
+    assert doc["email_confirmed_at"].replace(tzinfo=UTC) == confirmed_at
 
 
 # ---------------------------------------------------------------------------

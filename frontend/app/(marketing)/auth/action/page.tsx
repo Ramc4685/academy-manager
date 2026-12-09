@@ -26,7 +26,7 @@ import {
   verifyPasswordResetCodeValue,
 } from "@/lib/auth/firebase";
 import { toAuthErrorMessage } from "@/lib/auth/auth-error";
-import { safeContinuePath } from "@/lib/auth/continue-url";
+import { ACADEMY_SIGN_IN_PATH, safeContinuePath } from "@/lib/auth/continue-url";
 import { brand } from "@/lib/brand";
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -262,7 +262,7 @@ function Dead({ title, body }: { title: string; body: string }) {
       <h1 className="font-display text-2xl font-bold text-slate-900">{title}</h1>
       <p className="mt-2 text-sm text-slate-600">{body}</p>
       <Link
-        href="/login"
+        href={ACADEMY_SIGN_IN_PATH}
         className="mt-6 inline-flex items-center justify-center rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
       >
         Go to sign in

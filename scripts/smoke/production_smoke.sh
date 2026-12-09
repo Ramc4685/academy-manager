@@ -93,7 +93,29 @@ for tenant_url in ${TENANT_FRONTEND_URLS}; do
   check_frontend_origin "${tenant_url}"
 done
 
-echo "Checking built Firebase config in login chunks..."
+echo "Checking that general sign-in opens the academy picker..."
+picker_url="${FRONTEND_URL%/}/app"
+login_destination=""
+for ((scan_attempt = 1; scan_attempt <= CHUNK_SCAN_ATTEMPTS; scan_attempt++)); do
+  login_destination="$(curl_smoke -L -o /dev/null -w '%{url_effective}' "${FRONTEND_URL%/}/login")" || login_destination=""
+  [[ "${login_destination}" == "${picker_url}" ]] && break
+  if ((scan_attempt < CHUNK_SCAN_ATTEMPTS)); then
+    sleep "${CHUNK_SCAN_DELAY_SECONDS}"
+  fi
+done
+if [[ "${login_destination}" != "${picker_url}" ]]; then
+  echo "Frontend check failed: expected general sign-in to open ${picker_url}, got ${login_destination}" >&2
+  exit 1
+fi
+picker_html="$(curl_smoke "${picker_url}")"
+if ! grep -qF 'Find your academy' <<<"${picker_html}"; then
+  echo "Frontend check failed: academy picker did not render at ${picker_url}" >&2
+  exit 1
+fi
+
+echo "Checking built Firebase config in academy sign-in chunks..."
+# A legacy academy login continuation still renders the sign-in form here.
+firebase_login_url="${FRONTEND_URL%/}/login?from=academy"
 
 # A chunk URL can 404 while a frontend rollout is still in flight: the login
 # HTML we just fetched may reference chunks from the outgoing build. Retry each
@@ -112,7 +134,7 @@ curl_chunk() {
 firebase_config_found=0
 next_scripts=""
 for ((scan_attempt = 1; scan_attempt <= CHUNK_SCAN_ATTEMPTS; scan_attempt++)); do
-  login_html="$(curl_smoke "${FRONTEND_URL}/login" || true)"
+  login_html="$(curl_smoke "${firebase_login_url}" || true)"
   next_scripts="$(grep -Eo 'src="[^"]*_next/static/[^"]+\.js"' <<<"${login_html}" |
     sed -E 's/^src="([^"]+)"/\1/' |
     sort -u || true)"
@@ -140,7 +162,7 @@ done
 
 if [[ "${firebase_config_found}" != "1" ]]; then
   if [[ -z "${next_scripts}" ]]; then
-    echo "Frontend check failed: could not find Next.js login script chunks at ${FRONTEND_URL}/login" >&2
+    echo "Frontend check failed: could not find Next.js login script chunks at ${firebase_login_url}" >&2
   else
     echo "Frontend check failed: built Next.js chunks do not contain Firebase project ${EXPECTED_FIREBASE_PROJECT_ID}" >&2
     echo "Chunks scanned:" >&2

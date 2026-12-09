@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.v2.contexts.identity.application.errors import (
     InvalidToken,
@@ -42,6 +42,13 @@ _SEND_FAILED_DETAIL = "Could not send the verification email. Please try again s
 _INVALID_TOKEN_DETAIL = "Not authenticated"
 
 
+class RegisterParentRequest(BaseModel):
+    #: Sign in with Apple sends the parent's name only on first authorization
+    #: and never in the ID token; the client forwards it here so the parent is
+    #: never asked to type it again. Optional for every provider.
+    display_name: str | None = Field(default=None, max_length=500)
+
+
 class RegisterParentResponse(BaseModel):
     user_id: str
     email: str
@@ -50,7 +57,9 @@ class RegisterParentResponse(BaseModel):
 
 
 @router.post("/parent", response_model=RegisterParentResponse)
-async def register_parent(request: Request) -> RegisterParentResponse:
+async def register_parent(
+    request: Request, body: RegisterParentRequest | None = None
+) -> RegisterParentResponse:
     token = _extract_bearer(request)
     if token is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
@@ -63,7 +72,11 @@ async def register_parent(request: Request) -> RegisterParentResponse:
     resolved_academy_id = _resolve_academy_id(request)
 
     use_case: RegisterPublicParent = request.app.state.register_public_parent
-    user = await use_case.execute(token, academy_id=resolved_academy_id)
+    user = await use_case.execute(
+        token,
+        academy_id=resolved_academy_id,
+        display_name_hint=body.display_name if body is not None else None,
+    )
     return RegisterParentResponse(
         user_id=user.user_id,
         email=user.email,

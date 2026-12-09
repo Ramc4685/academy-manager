@@ -12,6 +12,7 @@ import {
 import { queryKeys } from "@/lib/query/keys";
 import { AppLockSetting } from "@/components/persona/app-lock-setting";
 import { DeleteAccountSection } from "@/components/persona/delete-account-section";
+import { SwitchAcademyLink } from "@/components/academy-hub/switch-academy-link";
 import { PersonaLogoutButton } from "@/components/persona/logout-button";
 import { useIsAssistantCoach } from "@/components/coach/coach-surface-context";
 import { AcademyContact } from "@/components/coach/CoachEmptyState";
@@ -203,6 +204,7 @@ export default function CoachProfilePage() {
         </div>
       )}
 
+      <SwitchAcademyLink className="mt-4 mr-2 inline-flex min-h-touch items-center rounded-md border border-neutral-300 px-4 text-sm font-medium text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-100 dark:hover:bg-neutral-900" />
       <PersonaLogoutButton className="mt-4 min-h-touch rounded-md border border-neutral-300 px-4 text-sm font-medium text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-100 dark:hover:bg-neutral-900" />
     </section>
   );

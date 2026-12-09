@@ -1229,7 +1229,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Per-waiver status on the admin student page (Settings Phase 6).
     app.state.admin_student_waivers = compose_admin_student_waivers(db)
     # Anonymous public tenant page read (Lane B2), GET /api/v2/public/academy.
-    app.state.public_page = compose_public_page_read(db)
+    app.state.public_page = compose_public_page_read(
+        db, platform_base_domain=settings.platform_base_domain
+    )
     # Anonymous public trial request (Lane B4), POST /api/v2/public/trial-requests.
     app.state.public_trial_requests = compose_public_trial_requests(
         db, settings, trial_emails=app.state.trial_emails

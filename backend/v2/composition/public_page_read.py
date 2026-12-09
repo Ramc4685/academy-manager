@@ -35,8 +35,12 @@ from backend.v2.contexts.enrollment.infrastructure.mongo_session_repo import (
 from backend.v2.contexts.enrollment.infrastructure.mongo_trial_request_repo import (
     MongoTrialRequestRepository,
 )
+from backend.v2.contexts.identity.application.academy_directory import ListAcademyDirectory
 from backend.v2.contexts.identity.application.public_academy_profile import (
     GetPublicAcademyProfile,
+)
+from backend.v2.contexts.identity.infrastructure.mongo_academy_directory_repo import (
+    MongoAcademyDirectoryRepository,
 )
 from backend.v2.contexts.identity.infrastructure.mongo_academy_repo import (
     MongoAcademyRepository,
@@ -61,6 +65,8 @@ class PublicPageRead:
     list_trial_dates: ListBookableTrialDates
     #: L5B: the parent-shared certificate page (``/c/<token>``).
     get_shared_certificate: GetSharedCertificate
+    #: The cross-academy directory (``GET /public/directory``), tenant-independent.
+    list_directory: ListAcademyDirectory
 
 
 class _MemberCoachNames:
@@ -95,7 +101,7 @@ class ProfileCoachNames:
         return {cid: name for cid, name in names.items() if cid in active}
 
 
-def compose_public_page_read(db: Any) -> PublicPageRead:
+def compose_public_page_read(db: Any, *, platform_base_domain: str | None = None) -> PublicPageRead:
     coach_names = _MemberCoachNames(db)
     return PublicPageRead(
         get_academy_profile=GetPublicAcademyProfile(MongoAcademyRepository(db)),
@@ -110,6 +116,9 @@ def compose_public_page_read(db: Any) -> PublicPageRead:
         get_shared_certificate=GetSharedCertificate(
             certificates=MongoSkillCertificateRepository(db),
             settings=MongoProgressSettingsRepository(db),
+        ),
+        list_directory=ListAcademyDirectory(
+            MongoAcademyDirectoryRepository(db), platform_base_domain=platform_base_domain
         ),
     )
 

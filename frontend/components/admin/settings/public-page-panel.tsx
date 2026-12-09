@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -48,6 +48,7 @@ import { useReportSettingsDirty } from "@/components/admin/settings/settings-dir
 import { SavedNote, savedAtNow } from "@/components/admin/settings/saved-note";
 import { PublicPageContentCard } from "@/components/admin/settings/public-page-content-card";
 import { PublicPageThemeCard } from "@/components/admin/settings/public-page-theme-card";
+import { OwnerOnlyFieldNote, useIsOwner } from "@/components/admin/owner-context";
 
 const PRICE_PERIODS = Object.keys(PRICE_PERIOD_LABEL) as PublicPricePeriod[];
 const COACH_DISPLAYS = Object.keys(COACH_DISPLAY_LABEL) as PublicCoachDisplay[];
@@ -127,6 +128,7 @@ function PageSettingsCard() {
 
   const href = viewPageHref(query.data?.public_url ?? null, location);
   const livePublished = query.data?.published ?? false;
+  const isOwner = useIsOwner();
 
   return (
     <Card p={24} className="max-w-3xl">
@@ -171,6 +173,15 @@ function PageSettingsCard() {
           hint="Off keeps the page private; visitors see a “nothing published yet” page."
           checked={form.published}
           onChange={(checked) => setForm((prev) => ({ ...prev, published: checked }))}
+        />
+        <Toggle
+          testId="public-page-directory-listed"
+          label="List in the CourtMastr academy picker"
+          hint="Families can find your active academy by name in the app and on the web. Changing this setting makes listing independent of class-page publishing."
+          checked={form.directory_listed}
+          disabled={!isOwner}
+          note={isOwner ? undefined : <OwnerOnlyFieldNote className="mt-1" />}
+          onChange={(checked) => setForm((prev) => ({ ...prev, directory_listed: checked }))}
         />
         <Toggle
           testId="public-page-show-price"
@@ -775,26 +786,32 @@ function Toggle({
   checked,
   onChange,
   testId,
+  disabled = false,
+  note,
 }: {
   label: string;
   hint: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   testId: string;
+  disabled?: boolean;
+  note?: ReactNode;
 }) {
   return (
     <label className="flex min-h-12 items-center justify-between gap-4 rounded-md border border-rally-line px-4 py-2 text-sm font-medium text-rally-ink">
       <span>
         {label}
         <span className="block text-xs font-normal text-rally-subtle">{hint}</span>
+        {note}
       </span>
       <input
         type="checkbox"
         role="switch"
         data-testid={testId}
         checked={checked}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.checked)}
-        className="size-4 shrink-0 accent-blue-600"
+        className="size-4 shrink-0 accent-blue-600 disabled:opacity-50"
       />
     </label>
   );

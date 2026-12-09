@@ -8348,6 +8348,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/public/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Public Directory */
+        get: operations["get_public_directory_api_v2_public_directory_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/public/trial-requests": {
         parameters: {
             query?: never;
@@ -20077,6 +20094,32 @@ export interface components {
             /** Photo Url */
             photo_url?: string | null;
         };
+        /**
+         * PublicDirectoryEntryDto
+         * @description One academy in the cross-academy directory: name and logo to show,
+         *     ``host`` to open. Never an id, contact detail or setting.
+         */
+        PublicDirectoryEntryDto: {
+            /** City */
+            city?: string | null;
+            /** Host */
+            host: string;
+            /** Logo Url */
+            logo_url?: string | null;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+            /** Sport */
+            sport: string;
+        };
+        /** PublicDirectoryPageDto */
+        PublicDirectoryPageDto: {
+            /** Items */
+            items: components["schemas"]["PublicDirectoryEntryDto"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
         /** PublicFaqDto */
         PublicFaqDto: {
             /** Answer */
@@ -20138,6 +20181,11 @@ export interface components {
              * @default []
              */
             coach_profiles: components["schemas"]["CoachProfileBody"][];
+            /**
+             * Directory Listed
+             * @default false
+             */
+            directory_listed: boolean;
             /**
              * Faqs
              * @default []
@@ -20691,6 +20739,11 @@ export interface components {
             platform: "ios" | "android";
             /** Token */
             token: string;
+        };
+        /** RegisterParentRequest */
+        RegisterParentRequest: {
+            /** Display Name */
+            display_name?: string | null;
         };
         /** RegisterParentResponse */
         RegisterParentResponse: {
@@ -22869,6 +22922,8 @@ export interface components {
             about_text?: string | null;
             /** Coach Profiles */
             coach_profiles?: components["schemas"]["CoachProfileBody"][] | null;
+            /** Directory Listed */
+            directory_listed?: boolean | null;
             /** Faqs */
             faqs?: components["schemas"]["FaqBody"][] | null;
             /** Gallery */
@@ -39379,6 +39434,46 @@ export interface operations {
             };
         };
     };
+    get_public_directory_api_v2_public_directory_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicDirectoryPageDto"];
+                };
+            };
+            /** @description The cursor is not one this endpoint issued. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     submit_trial_request_api_v2_public_trial_requests_post: {
         parameters: {
             query?: never;
@@ -39434,7 +39529,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RegisterParentRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -39443,6 +39542,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegisterParentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

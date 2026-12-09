@@ -85,8 +85,8 @@ class GetPublicAcademyProfile:
         brand_color = _hex_or_none(doc.get("brand_color"))
         fill, on_color = readable_button_colors(brand_color or COBALT)
         return PublicAcademyProfile(
-            name=_public_name(doc, academy_id),
-            logo_url=_http_url_or_none(doc.get("logo_url")),
+            name=public_name(doc, academy_id),
+            logo_url=http_url_or_none(doc.get("logo_url")),
             brand_color=brand_color,
             brand_fill=fill,
             brand_on_color=on_color,
@@ -103,7 +103,7 @@ class GetPublicAcademyProfile:
         )
 
 
-def _public_name(doc: dict[str, Any], academy_id: str) -> str:
+def public_name(doc: dict[str, Any], academy_id: str) -> str:
     for candidate in (doc.get("display_name"), doc.get("name"), doc.get("slug")):
         text = _text(candidate)
         if text and text != academy_id and "@" not in text:
@@ -123,7 +123,7 @@ def _email_or_none(value: object) -> str | None:
     return text[:_MAX_TEXT] if text and _EMAIL.match(text) else None
 
 
-def _http_url_or_none(value: object) -> str | None:
+def http_url_or_none(value: object) -> str | None:
     if not isinstance(value, str) or not value.strip():
         return None
     try:

@@ -89,3 +89,29 @@ for (const roles of [["parent"], ["parent", "coach"]]) {
     }
   });
 }
+
+test("a logo that fails to load falls back to the academy monogram", async ({ page }) => {
+  await stubGet(page, "**/api/v2/me", {
+    user_id: "user-parent-e2e",
+    email: "parent@example.com",
+    academy_id: "academy-e2e",
+    roles: ["parent"],
+  });
+  await stubGet(page, "**/api/v2/parent/messages", { messages: [] });
+  await stubGet(page, "**/api/v2/parent/academy", {
+    display_name: "Riverside Shuttle Club",
+    timezone: "America/Chicago",
+    contact_email: null,
+    contact_phone: null,
+    hours_text: null,
+    address: null,
+    logo_url: LOGO_URL,
+    brand_color: "#0f766e",
+  });
+  await page.route(LOGO_URL, (route) => route.fulfill({ status: 404, body: "" }));
+
+  await page.goto("/parent/checkout/return");
+  const header = page.locator("header");
+  await expect(header.getByText("RS", { exact: true })).toBeVisible();
+  await expect(header.locator("img")).toHaveCount(0);
+});
