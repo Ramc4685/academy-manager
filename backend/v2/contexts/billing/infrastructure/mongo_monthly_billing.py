@@ -2292,6 +2292,8 @@ async def checkout_paid_payment_ids(
         for payment_id in [app.get("payment_id"), *(app.get("superseded_payment_ids") or [])]:
             if payment_id and payment_id not in payment_ids:
                 payment_ids.append(str(payment_id))
+    if not payment_ids:
+        return []
     paid: list[str] = []
     # New checkout payments are ledger-native (Phase 5); older ones sit in
     # the legacy collection.
@@ -2299,8 +2301,9 @@ async def checkout_paid_payment_ids(
         async for payment in db[collection].find(
             {
                 "academy_id": academy_id,
+                # No session filter: waitlisting to another class rewrites the
+                # application's class, while the payment keeps the original.
                 "payment_id": {"$in": payment_ids},
-                "session_id": session_id,
                 "status": {"$in": list(_CHECKOUT_PAID_STATUSES)},
                 "calculation_snapshot_id": {"$nin": [None, ""]},
             },

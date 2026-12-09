@@ -28,6 +28,7 @@ from backend.v2.contexts.billing.application.autopay_eligibility import (
     invoice_is_chargeable,
 )
 from backend.v2.contexts.billing.domain.dunning import (
+    AUTOPAY_OFF_OUTCOME_UNKNOWN,
     EXISTING_CHARGE_NEEDS_REVIEW,
     MAX_DUNNING_ATTEMPTS,
     TECHNICAL_FAILURE_CAPPED,
@@ -219,7 +220,13 @@ def has_failed_attempt(
         return True
     # Capped after a day of technical failures: no rung spent, but not scheduled (A7-6).
     # Parked for a person to review a charge Stripe already holds: not scheduled.
-    if suppression_reason in (TECHNICAL_FAILURE_CAPPED, EXISTING_CHARGE_NEEDS_REVIEW):
+    # Autopay turned off while a charge's outcome was unknown: never re-armed, so a
+    # person must check whether the money arrived.
+    if suppression_reason in (
+        TECHNICAL_FAILURE_CAPPED,
+        EXISTING_CHARGE_NEEDS_REVIEW,
+        AUTOPAY_OFF_OUTCOME_UNKNOWN,
+    ):
         return True
     return dunning_status in _FAILED_LADDER_STATUSES and attempt_count >= 1
 

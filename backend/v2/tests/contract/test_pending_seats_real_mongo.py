@@ -227,9 +227,7 @@ async def test_expired_hold_voids_and_frees_the_seat(real_db, acad) -> None:
     assert session["reserved_seats"] == 0
 
 
-async def test_a_hold_is_not_expired_while_the_family_is_on_the_payment_page(
-    real_db, acad
-) -> None:
+async def test_a_hold_is_not_expired_while_the_family_is_on_the_payment_page(real_db, acad) -> None:
     await _seed(real_db)
     voided: list[str] = []
     services = _services(real_db, [], voided)

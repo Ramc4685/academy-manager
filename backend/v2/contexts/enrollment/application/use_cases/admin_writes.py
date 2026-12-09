@@ -1086,7 +1086,7 @@ class EditRosterAdd:
         ):
             raise StudentPaymentPending(
                 f"{cmd.full_name} already has a payment link out for this class. "
-                "Cancel it from the roster first.",
+                "Wait for it to be paid or to expire.",
                 session_id=cmd.session_id,
                 student_id=cmd.student_id,
             )
