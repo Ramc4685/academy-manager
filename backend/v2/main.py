@@ -1149,6 +1149,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         send_invoice=app.state.admin.send_billing_invoice,
         void_invoice=app.state.admin.void_billing_invoice,
         promote=app.state.admin.promote_from_waitlist,
+        stripe=stripe_gw,
         welcome_notifier=_roster_add._welcome_notifier,
         roster_notifier=_roster_add._roster_notifier,
         enrollment_events=_roster_add._enrollment_events,

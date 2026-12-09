@@ -1064,6 +1064,14 @@ async def cancel_pending_seat(
     if hold is None:
         raise HTTPException(status_code=404, detail="Not found")
     if not await services.cancel.execute(hold_id, reason="cancelled_by_staff"):
+        current = await services.holds.get(hold_id)
+        if current is not None and current.status == "pending":
+            # Refused with the hold still open: money landed or may be landing.
+            raise HTTPException(
+                status_code=409,
+                detail="The family has paid or is paying right now, so the link stays. "
+                "Check again in a few minutes.",
+            )
         raise HTTPException(status_code=409, detail="This seat is no longer waiting on payment.")
     return PendingSeatList(pending=[])
 

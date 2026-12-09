@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from backend.v2.contexts.billing.application.charge_route import resolve_charge_route
 from backend.v2.contexts.billing.application.ports import LedgerRepository
 from backend.v2.contexts.billing.application.use_cases.add_invoice_line import AddInvoiceLine
 from backend.v2.contexts.billing.application.use_cases.bill_enrollment_period import (
@@ -26,7 +27,10 @@ from backend.v2.contexts.billing.application.use_cases.bill_enrollment_period im
     BillEnrollmentPeriodCommand,
     EnrollmentBillingTarget,
 )
-from backend.v2.contexts.billing.domain.checkout_hold import active_checkout_hold
+from backend.v2.contexts.billing.domain.checkout_hold import (
+    active_checkout_hold,
+    release_checkout_hold,
+)
 from backend.v2.contexts.billing.domain.ledger import finalize
 from backend.v2.contexts.billing.domain.payment_attempt_kinds import exclude_non_charge_attempts
 from backend.v2.contexts.billing.infrastructure.mongo_billing_counter_repo import (
@@ -37,6 +41,9 @@ from backend.v2.contexts.billing.infrastructure.mongo_billing_ledger_repo import
 )
 from backend.v2.contexts.billing.infrastructure.mongo_billing_settings_repo import (
     MongoBillingSettingsRepository,
+)
+from backend.v2.contexts.billing.infrastructure.mongo_connected_account_repo import (
+    MongoConnectedAccountRepository,
 )
 from backend.v2.contexts.billing.infrastructure.mongo_enrollment_billing_target import (
     MongoEnrollmentBillingTargetReader,
@@ -101,8 +108,10 @@ class PendingSeatInvoicer:
         settings: Any,
         send_invoice: Callable[[str], Awaitable[dict[str, Any]]],
         void_invoice: Callable[..., Awaitable[None]],
+        stripe: Any = None,
     ) -> None:
         self._db = db
+        self._stripe = stripe
         self._ledger = ledger
         self._add_line = add_line
         self._settings = settings
@@ -242,6 +251,43 @@ class PendingSeatInvoicer:
         )
         return latest is not None and latest.get("status") in _IN_FLIGHT
 
+    async def close_open_checkout(self, invoice_id: str) -> bool:
+        """Close the family's open Stripe page so it can no longer take money.
+
+        True when no page is open or Stripe closed it. False when Stripe says the
+        page already completed (money may be arriving) or did not answer: the
+        page may still be payable, so the caller must not void. A bundled Pay
+        balance page closes for its other invoices too; the family reopens it.
+        """
+        invoice = await self._ledger.get_invoice(invoice_id)
+        if invoice is None:
+            return True
+        now = datetime.now(UTC)
+        session_id = active_checkout_hold(invoice, now=now)
+        if session_id is None:
+            return True
+        if not session_id or self._stripe is None:
+            return False
+        route = await resolve_charge_route(
+            connected_accounts=MongoConnectedAccountRepository(self._db),
+            settings=self._settings,
+            context=f"pay_first close_open_checkout invoice={invoice_id}",
+        )
+        try:
+            await self._stripe.expire_checkout_session(session_id, **route.on_account_kwargs())
+        except Exception:
+            log.warning(
+                "pay_first.checkout_close_refused invoice=%s session=%s",
+                invoice_id,
+                session_id,
+                exc_info=True,
+            )
+            return False
+        released = release_checkout_hold(invoice, now=now, checkout_session_id=session_id)
+        if released is not None:
+            await self._ledger.save_invoice(released)
+        return True
+
     async def _paid_at_checkout(
         self, *, student_id: str, session_id: str, period: str
     ) -> str | None:
@@ -321,6 +367,7 @@ def compose_pending_seats(
     send_invoice: Callable[[str], Awaitable[dict[str, Any]]],
     void_invoice: Callable[..., Awaitable[None]],
     promote: Any,
+    stripe: Any = None,
     welcome_notifier: Any = None,
     roster_notifier: Any = None,
     enrollment_events: Any = None,
@@ -339,6 +386,7 @@ def compose_pending_seats(
         settings=settings_repo,
         send_invoice=send_invoice,
         void_invoice=void_invoice,
+        stripe=stripe,
     )
     holds = MongoPendingSeatRepository(db)
     activate = ActivatePendingSeat(

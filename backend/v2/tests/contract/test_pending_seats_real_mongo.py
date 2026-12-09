@@ -15,6 +15,7 @@ import pytest
 from pymongo.errors import DuplicateKeyError
 
 from backend.v2.composition.pending_seat_billing import compose_pending_seats
+from backend.v2.contexts.billing.infrastructure.fake_stripe_gateway import FakeStripeGateway
 from backend.v2.contexts.enrollment.application.use_cases.pending_seats import HoldSeatCommand
 from backend.v2.contexts.enrollment.domain.pending_seat import PendingSeat
 from backend.v2.contexts.enrollment.infrastructure.mongo_pending_seat_repo import (
@@ -67,7 +68,7 @@ def _hold(hold_id: str = "hold-1", **fields: Any) -> PendingSeat:
     )
 
 
-def _services(db: Any, sent: list[str], voided: list[str]) -> Any:
+def _services(db: Any, sent: list[str], voided: list[str], stripe: Any = None) -> Any:
     async def send(invoice_id: str) -> dict[str, Any]:
         sent.append(invoice_id)
         return {}
@@ -82,7 +83,9 @@ def _services(db: Any, sent: list[str], voided: list[str]) -> Any:
         async def execute(self, session_id: str) -> None:
             return None
 
-    return compose_pending_seats(db, send_invoice=send, void_invoice=void, promote=_Promote())
+    return compose_pending_seats(
+        db, send_invoice=send, void_invoice=void, promote=_Promote(), stripe=stripe
+    )
 
 
 async def test_one_open_hold_per_child_and_class(real_db, acad) -> None:
@@ -257,6 +260,50 @@ async def test_a_hold_is_not_expired_while_the_family_is_on_the_payment_page(rea
     assert voided == []
     hold = await real_db["pending_seats"].find_one({"hold_id": result.hold.hold_id})
     assert hold["status"] == "pending"
+
+
+async def _held_with_open_page(db: Any, services: Any) -> Any:
+    result = await services.hold.execute(
+        HoldSeatCommand(
+            session_id="sess-1", student_id="st-1", parent_id="parent-1", source="roster_add"
+        )
+    )
+    # The emailed link opened a Stripe page a minute ago.
+    await db["invoices"].update_one(
+        {"invoice_id": result.hold.invoice_id},
+        {
+            "$set": {
+                "checkout_hold_session_id": "cs_live",
+                "checkout_hold_started_at": NOW - timedelta(minutes=1),
+            }
+        },
+    )
+    return result.hold
+
+
+@pytest.mark.parametrize("closable", [True, False])
+async def test_a_staff_cancel_closes_the_open_payment_page_before_voiding(
+    real_db, acad, closable: bool
+) -> None:
+    await _seed(real_db)
+    stripe = FakeStripeGateway()
+    if not closable:
+        stripe.unexpirable_checkouts.add("cs_live")  # completed: money may be arriving
+    voided: list[str] = []
+    services = _services(real_db, [], voided, stripe=stripe)
+    hold = await _held_with_open_page(real_db, services)
+
+    cancelled = await services.cancel.execute(hold.hold_id, reason="cancelled_by_staff")
+
+    doc = await real_db["pending_seats"].find_one({"hold_id": hold.hold_id})
+    invoice = await real_db["invoices"].find_one({"invoice_id": hold.invoice_id})
+    if closable:
+        assert cancelled is True and stripe.expired_checkouts == ["cs_live"]
+        assert voided == [hold.invoice_id] and doc["status"] == "cancelled"
+        assert invoice.get("checkout_hold_session_id") is None
+    else:
+        assert cancelled is False and voided == [] and doc["status"] == "pending"
+        assert invoice["checkout_hold_session_id"] == "cs_live"
 
 
 async def test_a_reused_enrollment_id_is_priced_again_after_its_invoice_was_voided(

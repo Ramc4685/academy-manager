@@ -2309,6 +2309,21 @@ export function deleteWaitlistEntry(waitlistId: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Seats held until the family pays the first month (pay-first)
+// ---------------------------------------------------------------------------
+
+export type PendingSeatView = components["schemas"]["PendingSeatView"];
+export type PendingSeatList = components["schemas"]["PendingSeatList"];
+
+export function listPendingSeats(sessionId: string): Promise<PendingSeatList> {
+  return apiFetch<PendingSeatList>(`/admin/sessions/${sessionId}/pending-seats`, { method: "GET" });
+}
+
+export function cancelPendingSeat(holdId: string): Promise<PendingSeatList> {
+  return apiFetch<PendingSeatList>(`/admin/pending-seats/${holdId}/cancel`, { method: "POST" });
+}
+
+// ---------------------------------------------------------------------------
 // Payments
 // ---------------------------------------------------------------------------
 

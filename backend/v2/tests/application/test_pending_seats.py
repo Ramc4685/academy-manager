@@ -82,12 +82,24 @@ class FakeInvoicer:
     voided: list[str] = field(default_factory=list)
     sent: list[str] = field(default_factory=list)
     in_flight: set[str] = field(default_factory=set)
+    # A live Stripe page counts as in flight, as in the real adapter.
+    open_pages: set[str] = field(default_factory=set)
+    unclosable_pages: set[str] = field(default_factory=set)
+    closed_pages: list[str] = field(default_factory=list)
 
     async def send(self, invoice_id: str) -> None:
         self.sent.append(invoice_id)
 
     async def payment_in_flight(self, invoice_id: str) -> bool:
-        return invoice_id in self.in_flight
+        return invoice_id in self.in_flight or invoice_id in self.open_pages
+
+    async def close_open_checkout(self, invoice_id: str) -> bool:
+        if invoice_id in self.unclosable_pages:
+            return False
+        if invoice_id in self.open_pages:
+            self.open_pages.discard(invoice_id)
+            self.closed_pages.append(invoice_id)
+        return True
 
     async def issue(self, **kwargs: object) -> IssuedFirstMonth:
         self.issued.append(kwargs)
@@ -331,6 +343,51 @@ async def test_a_billing_failure_at_activation_leaves_the_hold_for_the_sweep() -
     assert second["activated"] == 1
     assert stack.holds.rows[outcome.hold.hold_id].status == "activated"
     assert calls == ["billing", "billing"]
+
+
+async def test_staff_cancel_closes_the_open_payment_page_then_frees_the_seat() -> None:
+    """The emailed link opens a live Stripe page; a cancel right after a
+    mistaken add must close it rather than wait it out."""
+    stack = _stack()
+    outcome = await _roster_add(stack).execute_pay_first(_cmd())
+    assert outcome.hold is not None and outcome.hold.invoice_id
+    stack.invoicer.open_pages.add(outcome.hold.invoice_id)
+
+    assert await stack.cancel.execute(outcome.hold.hold_id) is True
+
+    assert stack.invoicer.closed_pages == [outcome.hold.invoice_id]
+    assert stack.invoicer.voided == [outcome.hold.invoice_id]
+    assert stack.holds.rows[outcome.hold.hold_id].status == "cancelled"
+    assert stack.sessions.reserved_seats["sess-1"] == 0
+
+
+async def test_staff_cancel_keeps_the_seat_when_the_page_may_still_take_money() -> None:
+    stack = _stack()
+    outcome = await _roster_add(stack).execute_pay_first(_cmd())
+    assert outcome.hold is not None and outcome.hold.invoice_id
+    stack.invoicer.open_pages.add(outcome.hold.invoice_id)
+    stack.invoicer.unclosable_pages.add(outcome.hold.invoice_id)
+
+    assert await stack.cancel.execute(outcome.hold.hold_id) is False
+
+    assert stack.invoicer.voided == []
+    assert stack.holds.rows[outcome.hold.hold_id].status == "pending"
+    assert stack.sessions.reserved_seats["sess-1"] == 1
+
+
+async def test_the_expiry_sweep_never_closes_a_page_the_family_has_open() -> None:
+    later = NOW + timedelta(hours=49)
+    stack = _stack(clock=lambda: later)
+    stack.hold._now = lambda: NOW
+    outcome = await _roster_add(stack).execute_pay_first(_cmd())
+    assert outcome.hold is not None and outcome.hold.invoice_id
+    stack.invoicer.open_pages.add(outcome.hold.invoice_id)
+
+    totals = await stack.process.execute()
+
+    assert totals["expired"] == 0
+    assert stack.invoicer.closed_pages == []
+    assert stack.holds.rows[outcome.hold.hold_id].status == "pending"
 
 
 async def test_failed_invoice_gives_the_seat_back() -> None:

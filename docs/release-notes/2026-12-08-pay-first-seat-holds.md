@@ -9,7 +9,7 @@ PR: #1273
 - A class with no price set refuses "Send payment link" and "Record payment". Set the price first, or add a free seat.
 - A month with nothing left to bill (no classes left) seats the student at once. The monthly run bills the next month as usual.
 - A trial marked "Came" now gets one email the next morning inviting the family to register and pay the first month. It is skipped when the family already registered or the child is already on that class. It respects the academy's trial nudges switch and the family's email preferences.
-- Admins can list a class's held seats and cancel a payment link (`GET /admin/sessions/{id}/pending-seats`, `POST /admin/pending-seats/{id}/cancel`).
+- The class roster lists seats waiting on payment (child, first-month amount, when the link expires) with a Cancel link button. Cancelling closes the family's Stripe page even if it is open, voids the invoice and frees the seat. If the family has already paid or is mid-payment, the cancel is refused with that reason and the seat stays. Pay balance now also marks every invoice it collects, so an expiry or autopay never acts on an invoice the parent is paying.
 
 - Safety rules: a hold whose payment is still settling (bank debit) is never expired; the invoice is voided before the seat is freed, so a payment that just landed stops the expiry. A child seated another way while a link was out is never given a second row: the hold closes and the payment is logged for a refund. A hold that spans billing day bills the new month at activation. "Record payment" checks the amount staff took against the first month and frees the seat if the record fails.
 - A held seat never reclaims another family's held seat (no SeatBroker for unpaid holds).

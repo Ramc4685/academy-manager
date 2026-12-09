@@ -93,6 +93,9 @@ class FirstMonthInvoicer(Protocol):
     async def payment_in_flight(self, invoice_id: str) -> bool:
         """True while a payment on the invoice is still settling (bank debit)."""
 
+    async def close_open_checkout(self, invoice_id: str) -> bool:
+        """Close an open payment page. False when it may still take money."""
+
 
 class ActivationBilling(Protocol):
     """Billing follow-up once a held seat becomes a row: mark a month paid at
@@ -410,6 +413,12 @@ class CancelPendingSeat:
         if hold.invoice_id:
             state = await self._invoicer.invoice_state(hold.invoice_id)
             if state in ("paid", "partially_paid"):
+                return False
+            # Staff only: the link is emailed with a live Stripe page, so without
+            # closing it a cancel waits out the page. The expiry sweep waits.
+            if reason == "cancelled_by_staff" and not await self._invoicer.close_open_checkout(
+                hold.invoice_id
+            ):
                 return False
             if await self._invoicer.payment_in_flight(hold.invoice_id):
                 return False

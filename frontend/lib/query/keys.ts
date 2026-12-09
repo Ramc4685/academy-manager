@@ -93,6 +93,7 @@ export const queryKeys = {
     enrollments: (sessionId: string) =>
       ["admin", "enrollments", sessionId] as const,
     waitlist: (sessionId: string) => ["admin", "waitlist", sessionId] as const,
+    pendingSeats: (sessionId: string) => ["admin", "pending-seats", sessionId] as const,
     globalWaitlist: () => ["admin", "waitlist", "global"] as const,
     families: () => ["admin", "families"] as const,
     // People CRM family index (spec §3.2). Under `families()` so any
