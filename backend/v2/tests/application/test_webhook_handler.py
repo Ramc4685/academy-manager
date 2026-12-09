@@ -893,7 +893,7 @@ async def test_process_next_projects_stored_event_and_marks_processed() -> None:
         {
             "id": "evt_async_process",
             "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
 
@@ -1391,7 +1391,7 @@ async def test_failed_stored_event_can_be_retried_later() -> None:
         {
             "id": "evt_async_retry",
             "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
 
@@ -2880,7 +2880,7 @@ async def test_checkout_completed_marks_payment_succeeded_and_emits_event() -> N
         {
             "id": "evt_1",
             "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
     res = await uc.execute(body, "test_signature")
@@ -5236,7 +5236,7 @@ async def test_a_permanently_failing_event_quarantines_instead_of_looping(monkey
         {
             "id": "evt_poisoned",
             "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
     await uc.accept(body, "test_signature")
@@ -5272,7 +5272,7 @@ async def test_a_quarantined_event_stops_consuming_drain_slots(monkeypatch) -> N
         {
             "id": "evt_poisoned",
             "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
     await uc.accept(body, "test_signature")
@@ -5299,7 +5299,7 @@ async def test_a_guard_rejection_still_quarantines_immediately_and_alerts(monkey
             "id": "evt_wrong_mode",
             "type": "checkout.session.completed",
             "livemode": False,
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
     await uc.accept(body, "test_signature")
@@ -5325,7 +5325,7 @@ async def test_a_transient_failure_still_retries_and_recovers(monkeypatch) -> No
         {
             "id": "evt_blip",
             "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
     await uc.accept(body, "test_signature")

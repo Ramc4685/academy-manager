@@ -1,6 +1,6 @@
-# billing-collection-leaks
+# Autopay collection: revived ladders and settling debits
 
-PR: TBD
+PR: #1273
 
 ## What changed
 Autopay now collects again when an invoice is owed again. A finished ladder
@@ -15,7 +15,10 @@ for any debit still unsettled after 5 days. Each parked ladder is looked up
 at most once a day, and each debit is alerted on once. A registration checkout paid by
 bank debit is no longer marked paid until Stripe confirms the money settled
 (`checkout.session.async_payment_succeeded`). If the debit fails, the payment
-is marked failed.
+is marked failed. A ladder whose last charge outcome was unknown (a lost Stripe
+response or a technical park) when autopay was turned off is never re-armed:
+it stays stopped as `autopay_not_active_outcome_unknown` for staff to check.
+A registration checkout event with no `payment_status` is treated as unsettled.
 
 ## Deploy notes
 None. No migration or env change. Existing `dunning_states` rows have no

@@ -15,6 +15,7 @@ from backend.v2.contexts.billing.application.autopay_eligibility import (
     ladder_eligibility,
 )
 from backend.v2.contexts.billing.domain.dunning import (
+    AUTOPAY_OFF_OUTCOME_UNKNOWN,
     EXISTING_CHARGE_NEEDS_REVIEW,
     FIRST_ATTEMPT_LOCAL_HOUR,
     NO_SAVED_PAYMENT_METHOD,
@@ -555,7 +556,13 @@ class MongoDunningStateRepository(TenantScopedRepository):
             enrollment is None
             or enrollment.get("autopay_enrollment_status") != AUTOPAY_ACTIVE_STATUS
         ):
-            await self._store_state(state.suppress(reason="autopay_not_active", now=now))
+            outcome_unknown = (
+                state.status == "processing"
+                or state.suppression_reason in TECHNICAL_PARK_REASONS
+                or state.suppression_reason == TECHNICAL_FAILURE_CAPPED
+            )
+            reason = AUTOPAY_OFF_OUTCOME_UNKNOWN if outcome_unknown else "autopay_not_active"
+            await self._store_state(state.suppress(reason=reason, now=now))
             return None
         latest = await self._latest_payment_attempt(state.invoice_id)
         latest_status = str(latest.get("status")) if latest else None

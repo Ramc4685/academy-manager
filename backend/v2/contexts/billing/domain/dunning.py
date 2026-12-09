@@ -84,6 +84,12 @@ NO_SAVED_PAYMENT_METHOD = "no_saved_payment_method"
 #: invoice is never revived.
 REVIVABLE_SUPPRESSION_REASONS = frozenset({"invoice_not_chargeable", "autopay_not_active"})
 
+#: Autopay turned off while a rung's charge outcome was unknown (a lost Stripe
+#: response, a stale lease, a technical park). Never revivable: a re-arm mints a
+#: fresh PaymentIntent key, which would bypass the same-key retry that keeps a
+#: charge that did go through from being taken twice.
+AUTOPAY_OFF_OUTCOME_UNKNOWN = "autopay_not_active_outcome_unknown"
+
 DunningStatus = Literal["active", "processing", "resolved", "dunned", "suppressed"]
 AutopayDisableStatus = Literal["pending", "succeeded", "failed", "not_required"]
 

@@ -130,6 +130,11 @@ export function AddToRosterDialog({
         setSent(result);
         return;
       }
+      if (billingMode === "free" && !result.not_billed) {
+        // Seated, but the Not billed mark did not save: the monthly run would invoice them.
+        setError(`${result.full_name} was added, but is still billed. Set Not billed from the roster.`);
+        return;
+      }
       onAdded();
     },
     onError: (err: Error) => setError(err.message ?? "Failed to enroll student."),
@@ -188,6 +193,9 @@ export function AddToRosterDialog({
       overline="Roster"
     >
       {error && <DialogError message={error} />}
+      {billingMode === "record_payment" && quoteQuery.isError && (
+        <DialogError message="Could not work out the first month's price. Try again, or send a payment link." />
+      )}
       {quoteQuery.data && (
         <p className="mb-3 rounded-md bg-blue-50 p-2 text-sm text-blue-800 dark:bg-blue-950 dark:text-blue-200">
           First month: {formatCents(quoteQuery.data.amount_due_cents)} ·{" "}
@@ -214,42 +222,43 @@ export function AddToRosterDialog({
             }
           />
         </Field>
-        <Field label="Payment">
-          <div className="space-y-1 text-sm" role="radiogroup" aria-label="Payment">
+        <fieldset className="space-y-1 text-sm">
+          <legend className="mb-1 block font-mono text-[10px] font-bold uppercase tracking-overline text-rally-muted">
+            Payment
+          </legend>
+          <label className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="billing_mode"
+              checked={billingMode === "payment_link"}
+              disabled={unpriced}
+              onChange={() => setBillingMode("payment_link")}
+            />
+            Send payment link (seat held 48 hours)
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="radio"
+              name="billing_mode"
+              checked={billingMode === "record_payment"}
+              disabled={unpriced}
+              onChange={() => setBillingMode("record_payment")}
+            />
+            Record payment taken now
+            {quoteQuery.data ? ` (${formatCents(quoteQuery.data.amount_due_cents)})` : ""}
+          </label>
+          {isOwner && (
             <label className="flex items-center gap-2">
               <input
                 type="radio"
                 name="billing_mode"
-                checked={billingMode === "payment_link"}
-                disabled={unpriced}
-                onChange={() => setBillingMode("payment_link")}
+                checked={billingMode === "free"}
+                onChange={() => setBillingMode("free")}
               />
-              Send payment link (seat held 48 hours)
+              Free seat (not billed)
             </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                name="billing_mode"
-                checked={billingMode === "record_payment"}
-                disabled={unpriced}
-                onChange={() => setBillingMode("record_payment")}
-              />
-              Record payment taken now
-              {quoteQuery.data ? ` (${formatCents(quoteQuery.data.amount_due_cents)})` : ""}
-            </label>
-            {isOwner && (
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="billing_mode"
-                  checked={billingMode === "free"}
-                  onChange={() => setBillingMode("free")}
-                />
-                Free seat (not billed)
-              </label>
-            )}
-          </div>
-        </Field>
+          )}
+        </fieldset>
         {billingMode === "record_payment" && (
           <div className="grid grid-cols-2 gap-3">
             <Field label="Method">

@@ -1004,7 +1004,13 @@ async def _add_pay_first(
             # Free the seat and void the invoice so a retry starts clean.
             await services.cancel.execute(hold.hold_id, reason="desk_payment_failed")
             raise
-        enrollment_id = await services.activate.execute(hold.hold_id, reason="paid_at_desk")
+        try:
+            enrollment_id = await services.activate.execute(hold.hold_id, reason="paid_at_desk")
+        except Exception:
+            # The money is recorded; the hold stays activating and the
+            # pending-seat sweep seats the student within minutes.
+            log.exception("pay_first.desk_activation_deferred", extra={"hold_id": hold.hold_id})
+            enrollment_id = None
     pending = hold is not None and enrollment_id is None
     return AdminEnrollmentView(
         enrollment_id=enrollment_id or (hold.enrollment_id if hold else ""),

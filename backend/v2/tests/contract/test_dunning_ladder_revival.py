@@ -173,6 +173,39 @@ async def test_ladder_suppressed_by_a_pause_revives_only_once_autopay_resumes(
 
 
 @pytest.mark.asyncio
+async def test_a_rung_with_an_unknown_outcome_is_not_revived_by_a_pause_and_resume(
+    real_db, acad
+) -> None:
+    """A lost Stripe response parks the rung as indeterminate. Pausing autopay
+    then resuming must not re-arm it under a fresh PaymentIntent key: the
+    original charge may have gone through."""
+    repo = MongoDunningStateRepository(real_db)
+    await _seed_invoice(
+        real_db, academy_id=acad, invoice_id=INVOICE, enrollment_id="enr-c1",
+        autopay_status="paused",
+    )  # fmt: skip
+    await _seed_ladder(
+        real_db, acad, status="active", next_attempt_at=None,
+        suppression_reason="attempt_indeterminate", technical_parked_since=NOW,
+    )  # fmt: skip
+
+    assert await repo.claim_next_due(now=NOW, worker_id="worker-1") is None
+    doc = await real_db["dunning_states"].find_one({"invoice_id": INVOICE})
+    assert (doc["status"], doc["suppression_reason"]) == (
+        "suppressed",
+        "autopay_not_active_outcome_unknown",
+    )
+
+    await real_db["student_billing_enrollments"].update_one(
+        {"academy_id": acad, "enrollment_id": "enr-c1"},
+        {"$set": {"autopay_enrollment_status": "active"}},
+    )
+    assert await repo.prepare_due_states(now=NOW, limit=10) == 0
+    doc = await real_db["dunning_states"].find_one({"invoice_id": INVOICE})
+    assert doc["status"] == "suppressed" and not doc.get("rearm_count")
+
+
+@pytest.mark.asyncio
 async def test_voided_or_dunned_ladders_are_not_revived(real_db, acad) -> None:
     repo = MongoDunningStateRepository(real_db)
     await _seed_invoice(real_db, academy_id=acad, invoice_id=INVOICE, enrollment_id="enr-c1")

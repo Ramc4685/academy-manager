@@ -1,6 +1,6 @@
 # Pay first, then join the class
 
-PR: TBD
+PR: #1273
 
 ## What changed
 - Adding a student to a roster now holds the seat until the family pays. The family gets the first month's invoice (prorated from today) with a pay link. The student goes on the roster within 5 minutes of payment. Unpaid after 48 hours, the seat is freed, the invoice is voided and the seat is offered to the next waitlist family.
@@ -13,6 +13,7 @@ PR: TBD
 
 - Safety rules: a hold whose payment is still settling (bank debit) is never expired; the invoice is voided before the seat is freed, so a payment that just landed stops the expiry. A child seated another way while a link was out is never given a second row: the hold closes and the payment is logged for a refund. A hold that spans billing day bills the new month at activation. "Record payment" checks the amount staff took against the first month and frees the seat if the record fails.
 - A held seat never reclaims another family's held seat (no SeatBroker for unpaid holds).
+- A hold is never expired while the family has the Stripe payment page open, and a settling bank debit is never hidden by a failed pay-link attempt. A checkout payment counts only for the child whose registration paid it, never a sibling in the same class. A free seat or a plain add is refused while a payment link is out for that child.
 
 ## Defaults to confirm
 - Seat hold window: 48 hours (`PAYMENT_HOLD_WINDOW`).
@@ -21,7 +22,7 @@ PR: TBD
 - Copy-class roster copies still seat students directly. The monthly run bills them.
 
 ## Deploy notes
-- Migration 0250 creates the `pending_seats` collection and its indexes.
+- Migration 0251 creates the `pending_seats` collection and its indexes.
 - New scheduler job `process_pending_seats`, every 5 minutes.
 
 ## Risk / rollback

@@ -618,6 +618,28 @@ async def test_a_run_with_a_failed_enrollment_row_is_not_recorded() -> None:
     assert db.generation_runs.periods_for("academy-a") == ["2026-08"]
 
 
+@pytest.mark.asyncio
+async def test_a_late_run_with_a_failed_row_is_still_retried() -> None:
+    """A run after billing_day is a catch-up for the CURRENT month: a failed row
+    must still leave the month unrecorded, or that family is never billed."""
+    db = _FakeDb()
+    _seed_history(db, "academy-a", "2026-08")
+
+    async def _one_bad_row(period: str) -> _FakeResult:
+        return _FakeResult(created=7, failed_rows=1)
+
+    totals = await _run_monthly_invoice_generation(
+        db=db,
+        academy_ids=["academy-a"],
+        get_billing_settings=_settings_getter({"academy-a": _FakeSettings(1)}),
+        generate=_one_bad_row,
+        now=datetime(2026, 9, 2, 3, 0),
+    )
+
+    assert totals["partial_run_count"] == 1
+    assert db.generation_runs.periods_for("academy-a") == ["2026-08"]
+
+
 # --- run-record write failures are not generation failures ------------------
 
 
@@ -1089,9 +1111,10 @@ async def test_new_enrollment_sweep_runs_once_the_period_is_recorded() -> None:
     )
 
     assert generated == []
-    # The prior period is swept too, for a last-evening add whose call failed.
-    assert swept == ["2026-08", "2026-09"]
-    assert totals["new_enrollment_sweep_created"] == 2
+    # Past the 2nd the prior month is left alone: sweeping it all month would
+    # bill old adds staff settled by hand.
+    assert swept == ["2026-09"]
+    assert totals["new_enrollment_sweep_created"] == 1
     assert _monthly_generation_retry_reason(totals) is None
 
 
@@ -1115,7 +1138,7 @@ async def test_new_enrollment_sweep_waits_for_billing_day() -> None:
         academy_ids=["academy-a"],
         get_billing_settings=_settings_getter({"academy-a": _FakeSettings(15)}),
         generate=_generate,
-        now=datetime(2026, 9, 3, 3, 0),
+        now=datetime(2026, 9, 2, 3, 0),
         generate_new_enrollments=_sweep,
     )
 
@@ -1138,9 +1161,9 @@ async def test_new_enrollment_sweep_skips_the_tick_that_just_generated() -> None
     await _run_monthly_invoice_generation(
         db=db,
         academy_ids=["academy-a"],
-        get_billing_settings=_settings_getter({"academy-a": _FakeSettings(5)}),
+        get_billing_settings=_settings_getter({"academy-a": _FakeSettings(2)}),
         generate=_generate,
-        now=datetime(2026, 9, 5, 3, 0),
+        now=datetime(2026, 9, 2, 3, 0),
         generate_new_enrollments=_sweep,
     )
 
@@ -1167,5 +1190,39 @@ async def test_new_enrollment_sweep_failure_is_counted_not_retried() -> None:
         generate_new_enrollments=_sweep,
     )
 
-    assert totals["new_enrollment_sweep_failed"] == 2
+    assert totals["new_enrollment_sweep_failed"] == 1
     assert _monthly_generation_retry_reason(totals) is None
+
+
+@pytest.mark.asyncio
+async def test_new_enrollment_sweep_covers_prior_month_on_first_days_only() -> None:
+    """A last-evening add whose creation-time call failed is swept on the 1st
+    or 2nd; on the 3rd the prior month is no longer swept."""
+    swept_by_day: dict[int, list[str]] = {}
+    for day in (1, 2, 3):
+        db = _FakeDb()
+        _seed_history(db, "academy-a", "2026-08", "2026-09")
+        swept: list[str] = []
+
+        async def _generate(period: str) -> _FakeResult:
+            return _FakeResult(created=0)
+
+        async def _sweep(period: str, swept: list[str] = swept) -> _FakeResult:
+            swept.append(period)
+            return _FakeResult(created=0)
+
+        await _run_monthly_invoice_generation(
+            db=db,
+            academy_ids=["academy-a"],
+            get_billing_settings=_settings_getter({"academy-a": _FakeSettings(28)}),
+            generate=_generate,
+            now=datetime(2026, 9, day, 3, 0),
+            generate_new_enrollments=_sweep,
+        )
+        swept_by_day[day] = swept
+
+    assert swept_by_day == {
+        1: ["2026-08", "2026-09"],
+        2: ["2026-08", "2026-09"],
+        3: ["2026-09"],
+    }

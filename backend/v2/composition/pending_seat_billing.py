@@ -26,7 +26,9 @@ from backend.v2.contexts.billing.application.use_cases.bill_enrollment_period im
     BillEnrollmentPeriodCommand,
     EnrollmentBillingTarget,
 )
+from backend.v2.contexts.billing.domain.checkout_hold import active_checkout_hold
 from backend.v2.contexts.billing.domain.ledger import finalize
+from backend.v2.contexts.billing.domain.payment_attempt_kinds import exclude_non_charge_attempts
 from backend.v2.contexts.billing.infrastructure.mongo_billing_counter_repo import (
     MongoBillingCounterRepository,
 )
@@ -38,6 +40,9 @@ from backend.v2.contexts.billing.infrastructure.mongo_billing_settings_repo impo
 )
 from backend.v2.contexts.billing.infrastructure.mongo_enrollment_billing_target import (
     MongoEnrollmentBillingTargetReader,
+)
+from backend.v2.contexts.billing.infrastructure.mongo_monthly_billing import (
+    checkout_paid_payment_ids,
 )
 from backend.v2.contexts.enrollment.application.use_cases.pending_seats import (
     ActivatePendingSeat,
@@ -61,9 +66,6 @@ from backend.v2.shared.tenancy import current_academy_id
 from backend.v2.shared.time import academy_timezone_lookup, resolve_session_doc_timezone
 
 log = logging.getLogger(__name__)
-
-#: Checkout payment statuses that mean the first month was paid.
-_CHECKOUT_PAID_STATUSES = ("succeeded", "paid", "partially_refunded")
 
 _STATE_BY_STATUS = {
     "paid": "paid",
@@ -152,7 +154,7 @@ class PendingSeatInvoicer:
             )
         if source == "waitlist_offer":
             payment_id = await self._paid_at_checkout(
-                parent_id=parent_id, session_id=session_id, period=period
+                student_id=student_id, session_id=session_id, period=period
             )
             if payment_id is not None:
                 # A registration paid online, then waitlisted: its money is
@@ -225,61 +227,34 @@ class PendingSeatInvoicer:
         await self._send(invoice_id)
 
     async def payment_in_flight(self, invoice_id: str) -> bool:
-        academy_id = current_academy_id()
+        # A parent on an open Checkout page has no attempt row yet. The hold
+        # (90 min) outlives the session (31 min), so once it lapses the page
+        # can no longer take money and voiding is safe.
+        invoice = await self._ledger.get_invoice(invoice_id)
+        if invoice is not None and active_checkout_hold(invoice, now=datetime.now(UTC)) is not None:
+            return True
         latest = await self._db["payment_attempts"].find_one(
-            {"academy_id": academy_id, "invoice_id": invoice_id},
+            exclude_non_charge_attempts(
+                {"academy_id": current_academy_id(), "invoice_id": invoice_id}
+            ),
             {"status": 1},
             sort=[("created_at", -1)],
         )
-        if latest is not None and latest.get("status") in _IN_FLIGHT:
-            return True
-        settling = await self._db["ledger_payments"].find_one(
-            {
-                "academy_id": academy_id,
-                "invoice_id": invoice_id,
-                "status": {"$in": list(_IN_FLIGHT)},
-            },
-            {"_id": 1},
-        )
-        return settling is not None
+        return latest is not None and latest.get("status") in _IN_FLIGHT
 
     async def _paid_at_checkout(
-        self, *, parent_id: str, session_id: str, period: str
+        self, *, student_id: str, session_id: str, period: str
     ) -> str | None:
-        """The checkout payment that paid ``period`` for this class, if any,
-        and not already claimed by another hold.
-
-        A checkout payment carries no enrollment_id (#506), so an
-        enrollment-keyed lookup cannot see it; the calculation snapshot it
-        points at names the month it paid for.
-        """
-        academy_id = current_academy_id()
-        for collection in ("ledger_payments", "payments"):
-            async for payment in self._db[collection].find(
-                {
-                    "academy_id": academy_id,
-                    "parent_id": parent_id,
-                    "session_id": session_id,
-                    "status": {"$in": list(_CHECKOUT_PAID_STATUSES)},
-                    "calculation_snapshot_id": {"$nin": [None, ""]},
-                },
-                {"calculation_snapshot_id": 1, "payment_id": 1},
+        """This student's checkout payment that paid ``period`` for this
+        class, if any, and not already claimed by another hold."""
+        for payment_id in await checkout_paid_payment_ids(
+            self._db, student_id=student_id, session_id=session_id, period=period
+        ):
+            if not await self._db["pending_seats"].find_one(
+                {"academy_id": current_academy_id(), "checkout_payment_id": payment_id},
+                {"_id": 1},
             ):
-                payment_id = str(payment.get("payment_id") or "")
-                if not payment_id or await self._db["pending_seats"].find_one(
-                    {"academy_id": academy_id, "checkout_payment_id": payment_id}, {"_id": 1}
-                ):
-                    continue
-                snapshot = await self._db["billing_calculation_snapshots"].find_one(
-                    {
-                        "academy_id": academy_id,
-                        "snapshot_id": payment.get("calculation_snapshot_id"),
-                        "billing_period_label": period,
-                    },
-                    {"_id": 1},
-                )
-                if snapshot is not None:
-                    return payment_id
+                return payment_id
         return None
 
     async def invoice_state(self, invoice_id: str) -> str | None:

@@ -290,11 +290,25 @@ async def test_a_paid_checkout_for_the_class_and_month_is_not_billed_again(real_
             "updated_at": JOINED,
         }
     )
+    await real_db["onboarding_applications"].insert_one(
+        {
+            "academy_id": ACAD,
+            "application_id": "app-wl",
+            "status": "WAITLISTED",
+            "student_id": "kid-enr-wl",
+            "selected_session_id": "sess-1",
+            "payment_id": "pay-1",
+        }
+    )
     await _enroll(real_db, "enr-wl", created_at=JOINED)
+    # A sibling in the same class, same parent: kid-enr-wl's payment is not theirs.
+    await _enroll(real_db, "enr-sib", created_at=JOINED)
 
     result = await _repo(real_db).generate_monthly_payments(PERIOD, scope=NewEnrollmentScope())
 
-    assert result.created == 0
+    assert result.created == 1
+    billed = await real_db["invoices"].distinct("enrollment_id", {"academy_id": ACAD})
+    assert billed == ["enr-sib"]
     assert (await _repo(real_db).generate_monthly_payments(PERIOD)).created == 0
 
 

@@ -2931,6 +2931,10 @@ async def _run_dunning_for_academies(
     return totals
 
 
+#: Days into a month the new-enrollment sweep still looks at the prior month.
+_PRIOR_PERIOD_SWEEP_DAYS = 2
+
+
 async def _run_monthly_invoice_generation(
     *,
     db: AsyncIOMotorDatabase[Any],
@@ -3080,7 +3084,7 @@ async def _run_monthly_invoice_generation(
                 created = int(getattr(result, "created", 0) or 0)
                 failed_repair = int(getattr(result, "failed_repair", 0) or 0)
                 failed_rows = int(getattr(result, "failed_rows", 0) or 0)
-                if failed_repair or (failed_rows and not is_catch_up):
+                if failed_repair or (failed_rows and run_period != prior_period):
                     # The run returned normally but swallowed per-enrollment
                     # failures (a repair, or G4 a row whose billing raised).
                     # Recording success here would switch off the daily retry
@@ -3134,10 +3138,14 @@ async def _run_monthly_invoice_generation(
             if ran_any:
                 totals["academy_count"] += 1
             if generate_new_enrollments is not None:
-                # The prior period too: a row created on the last evening of
-                # the month whose creation-time call failed is otherwise
-                # never swept.
-                for sweep_period in (prior_period, period):
+                # The prior period too, but only in the first days of the
+                # month: a row created on the last evening of the month whose
+                # creation-time call failed is otherwise never swept. Sweeping
+                # it all month would bill old adds staff settled by hand.
+                sweep_periods = (
+                    (prior_period, period) if now.day <= _PRIOR_PERIOD_SWEEP_DAYS else (period,)
+                )
+                for sweep_period in sweep_periods:
                     if sweep_period in generated_periods:
                         continue
                     if await _sweep_new_enrollments(

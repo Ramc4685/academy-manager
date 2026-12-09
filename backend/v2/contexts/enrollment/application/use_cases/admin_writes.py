@@ -1076,6 +1076,20 @@ class EditRosterAdd:
                 enrollment_id=existing.enrollment_id,
                 status=existing.status,
             )
+        # A held seat already counts; seating again would take a second seat,
+        # and paying the link later would keep money for a cancelled hold.
+        if (
+            self._pending_holds is not None
+            and await self._pending_holds.find_pending_for_session_student(
+                cmd.session_id, cmd.student_id
+            )
+        ):
+            raise StudentPaymentPending(
+                f"{cmd.full_name} already has a payment link out for this class. "
+                "Cancel it from the roster first.",
+                session_id=cmd.session_id,
+                student_id=cmd.student_id,
+            )
 
         acquisition: SeatAcquisition | None = None
         if self._seat_broker is not None:

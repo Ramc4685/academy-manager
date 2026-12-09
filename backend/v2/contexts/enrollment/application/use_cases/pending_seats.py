@@ -319,14 +319,14 @@ class ActivatePendingSeat:
                     created_at=now,
                 )
             )
+        if self._billing is not None:
+            # Before ``activated`` and allowed to raise: a lost skip period
+            # bills a checkout-paid month again. The hold stays ``activating``
+            # and the sweep retries; both steps are idempotent.
+            await self._billing.after_activation(hold)
         await self._holds.transition(
             hold_id, expected="activating", to="activated", updates={"activated_at": now}
         )
-        if self._billing is not None:
-            try:
-                await self._billing.after_activation(hold)
-            except Exception:
-                log.exception("enrollment.pending_seat_billing_failed", extra={"hold_id": hold_id})
         await self._after_activation(hold, now=now, reason=reason)
         return hold.enrollment_id
 

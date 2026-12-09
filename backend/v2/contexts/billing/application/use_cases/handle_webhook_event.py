@@ -1549,7 +1549,7 @@ class HandleWebhookEvent:
             return
         if payment.status == "succeeded":
             return  # already processed
-        if obj.get("payment_status") not in (None, "paid", "no_payment_required"):
+        if obj.get("payment_status") not in ("paid", "no_payment_required"):
             # A bank debit still settling (C3): redirects and "completed" never
             # prove payment. Keep the PaymentIntent so its failure finds this
             # payment; async_payment_succeeded marks it paid, async_payment_failed

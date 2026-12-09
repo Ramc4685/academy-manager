@@ -1238,9 +1238,7 @@ class MongoMonthlyBillingGenerator:
             self._db, enrollment=enrollment, enrollment_id=enrollment_id, period=period
         ):
             return "existing", None
-        if await _checkout_paid_period(
-            self._db, enrollment=enrollment, student_doc=student_doc, period=period
-        ):
+        if await _checkout_paid_period(self._db, enrollment=enrollment, period=period):
             return "existing", None
         return None, resumed_at
 
@@ -1270,9 +1268,7 @@ class MongoMonthlyBillingGenerator:
             self._db, enrollment=enrollment, enrollment_id=enrollment_id, period=period
         ):
             return "existing"
-        if await _checkout_paid_period(
-            self._db, enrollment=enrollment, student_doc=student_doc, period=period
-        ):
+        if await _checkout_paid_period(self._db, enrollment=enrollment, period=period):
             return "existing"
         return None
 
@@ -2255,34 +2251,60 @@ async def _other_enrollment_billed(
 _CHECKOUT_PAID_STATUSES = ("succeeded", "paid", "partially_refunded")
 
 
-async def _checkout_paid_period(
-    db: Any, *, enrollment: Mapping[str, Any], student_doc: Mapping[str, Any] | None, period: str
-) -> bool:
-    """True iff the family paid ``period`` for this class at checkout.
+async def _checkout_paid_period(db: Any, *, enrollment: Mapping[str, Any], period: str) -> bool:
+    """True iff THIS student's registration paid ``period`` for this class at
+    checkout (a registration that was waitlisted keeps its payment and becomes
+    a plain row on offer confirm, with no skip_periods)."""
+    return (
+        await checkout_paid_payment_ids(
+            db,
+            student_id=str(enrollment.get("student_id") or ""),
+            session_id=str(enrollment.get("session_id") or ""),
+            period=period,
+        )
+        != []
+    )
 
-    A checkout payment carries no enrollment_id (#506), so the generator's
-    enrollment-keyed dedupe cannot see it. A registration that was waitlisted
-    keeps its payment and becomes a plain row on offer confirm, with no
-    skip_periods. Conservative on purpose: a second child of the same parent in
-    the same class is also left to the billing_day run.
+
+async def checkout_paid_payment_ids(
+    db: Any, *, student_id: str, session_id: str, period: str
+) -> list[str]:
+    """The checkout payments that paid ``period`` of ``session_id`` for
+    ``student_id``.
+
+    A checkout payment carries no enrollment_id or student (#506), so it is
+    found through the student's own registration, never by parent: a
+    sibling's payment must not mark this child's month paid.
     """
-    parent_id = resolved_parent_id(enrollment, student_doc)
-    session_id = str(enrollment.get("session_id") or "")
-    if not parent_id or not session_id:
-        return False
+    if not student_id or not session_id:
+        return []
     academy_id = current_academy_id()
+    payment_ids: list[str] = []
+    async for app in db["onboarding_applications"].find(
+        {
+            "academy_id": academy_id,
+            "student_id": student_id,
+            "selected_session_id": session_id,
+            "payment_id": {"$nin": [None, ""]},
+        },
+        {"payment_id": 1, "superseded_payment_ids": 1},
+    ):
+        for payment_id in [app.get("payment_id"), *(app.get("superseded_payment_ids") or [])]:
+            if payment_id and payment_id not in payment_ids:
+                payment_ids.append(str(payment_id))
+    paid: list[str] = []
     # New checkout payments are ledger-native (Phase 5); older ones sit in
     # the legacy collection.
     for collection in ("ledger_payments", "payments"):
         async for payment in db[collection].find(
             {
                 "academy_id": academy_id,
-                "parent_id": parent_id,
+                "payment_id": {"$in": payment_ids},
                 "session_id": session_id,
                 "status": {"$in": list(_CHECKOUT_PAID_STATUSES)},
                 "calculation_snapshot_id": {"$nin": [None, ""]},
             },
-            {"calculation_snapshot_id": 1},
+            {"calculation_snapshot_id": 1, "payment_id": 1},
         ):
             snapshot = await db["billing_calculation_snapshots"].find_one(
                 {
@@ -2292,9 +2314,9 @@ async def _checkout_paid_period(
                 },
                 {"_id": 1},
             )
-            if snapshot is not None:
-                return True
-    return False
+            if snapshot is not None and payment["payment_id"] not in paid:
+                paid.append(str(payment["payment_id"]))
+    return paid
 
 
 async def _existing_period_invoice_id(

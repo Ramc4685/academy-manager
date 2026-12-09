@@ -162,6 +162,18 @@ async def test_a_month_paid_at_checkout_is_not_charged_again(real_db, acad) -> N
             "updated_at": NOW,
         }
     )
+    # The payment is found through st-1's own registration, never by parent.
+    await real_db["onboarding_applications"].insert_one(
+        {
+            "academy_id": ACAD,
+            "application_id": "app-1",
+            "status": "WAITLISTED",
+            "student_id": "st-1",
+            "selected_session_id": "sess-1",
+            "payment_id": "pay-1",
+            "waitlist_id": "wl-1",
+        }
+    )
     services = _services(real_db, [], [])
 
     result = await services.hold.execute(
@@ -180,7 +192,7 @@ async def test_a_month_paid_at_checkout_is_not_charged_again(real_db, acad) -> N
     row = await real_db["enrollments"].find_one({"enrollment_id": result.hold.enrollment_id})
     assert period in row["skip_periods"]  # no later run bills it again
 
-    # The payment covers one seat once: a second family hold is charged.
+    # A sibling in the same class never rides on st-1's payment.
     second = await services.hold.execute(
         HoldSeatCommand(
             session_id="sess-1",
@@ -213,6 +225,40 @@ async def test_expired_hold_voids_and_frees_the_seat(real_db, acad) -> None:
     assert voided == [result.hold.invoice_id]
     session = await real_db["sessions"].find_one({"session_id": "sess-1"})
     assert session["reserved_seats"] == 0
+
+
+async def test_a_hold_is_not_expired_while_the_family_is_on_the_payment_page(
+    real_db, acad
+) -> None:
+    await _seed(real_db)
+    voided: list[str] = []
+    services = _services(real_db, [], voided)
+    result = await services.hold.execute(
+        HoldSeatCommand(
+            session_id="sess-1", student_id="st-1", parent_id="parent-1", source="roster_add"
+        )
+    )
+    await real_db["pending_seats"].update_one(
+        {"hold_id": result.hold.hold_id},
+        {"$set": {"expires_at": NOW - timedelta(minutes=1)}},
+    )
+    # The parent opened Stripe Checkout a minute ago; no attempt row exists yet.
+    await real_db["invoices"].update_one(
+        {"invoice_id": result.hold.invoice_id},
+        {
+            "$set": {
+                "checkout_hold_session_id": "cs_live",
+                "checkout_hold_started_at": NOW - timedelta(minutes=1),
+            }
+        },
+    )
+
+    totals = await services.process.execute()
+
+    assert totals["expired"] == 0
+    assert voided == []
+    hold = await real_db["pending_seats"].find_one({"hold_id": result.hold.hold_id})
+    assert hold["status"] == "pending"
 
 
 async def test_a_reused_enrollment_id_is_priced_again_after_its_invoice_was_voided(

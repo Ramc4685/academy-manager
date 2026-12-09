@@ -292,6 +292,47 @@ async def test_second_add_while_a_link_is_out_is_refused() -> None:
     assert stack.sessions.reserved_seats["sess-1"] == 1
 
 
+async def test_a_free_or_plain_add_while_a_link_is_out_is_refused() -> None:
+    """A free seat on top of an open hold would take a second seat, and the
+    parent paying the link later would leave money on a cancelled hold."""
+    stack = _stack()
+    use_case = _roster_add(stack)
+    await use_case.execute_pay_first(_cmd())
+
+    with pytest.raises(StudentPaymentPending):
+        await use_case.execute(_cmd().model_copy(update={"billing_mode": "free"}))
+
+    assert stack.sessions.reserved_seats["sess-1"] == 1
+    assert stack.enrollments.rows == {}
+
+
+async def test_a_billing_failure_at_activation_leaves_the_hold_for_the_sweep() -> None:
+    """The skip-period write must land before ``activated``: if it fails the
+    hold stays ``activating`` and the next sweep finishes it."""
+    stack = _stack()
+    outcome = await _roster_add(stack).execute_pay_first(_cmd())
+    assert outcome.hold is not None
+    stack.invoicer.states[outcome.hold.invoice_id or ""] = "paid"
+    calls: list[str] = []
+
+    class _FlakyBilling:
+        async def after_activation(self, hold: object) -> None:
+            calls.append("billing")
+            if len(calls) == 1:
+                raise RuntimeError("mongo blip")
+
+    stack.activate._billing = _FlakyBilling()
+
+    first = await stack.process.execute()
+    assert first["failed"] == 1
+    assert stack.holds.rows[outcome.hold.hold_id].status == "activating"
+
+    second = await stack.process.execute()
+    assert second["activated"] == 1
+    assert stack.holds.rows[outcome.hold.hold_id].status == "activated"
+    assert calls == ["billing", "billing"]
+
+
 async def test_failed_invoice_gives_the_seat_back() -> None:
     stack = _stack()
 
