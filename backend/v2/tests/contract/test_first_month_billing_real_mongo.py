@@ -344,3 +344,29 @@ async def test_bill_this_month_respects_skip_periods(real_db, acad) -> None:
     )
 
     assert target is not None and target.monthly_price_cents == 0
+
+
+async def test_a_header_left_without_lines_is_repaired_on_the_next_run(real_db, acad) -> None:
+    """Codex review: the "already invoiced" shortcut must not hide this run's
+    own header that an interrupted run left without its tuition line."""
+    await _seed(real_db)
+    await _enroll(
+        real_db,
+        "enr-late2",
+        registration_application_id="app-3",
+        enrolled_at=datetime(2026, 11, 20, 18, tzinfo=UTC),
+        created_at=JOINED,
+        skip_periods=["2026-11"],
+    )
+    first = await _repo(real_db).generate_monthly_payments(PERIOD)
+    assert first.created == 1
+    invoice = await real_db["invoices"].find_one({"enrollment_id": "enr-late2", "period": PERIOD})
+    await real_db["invoice_lines"].delete_many({"invoice_id": invoice["invoice_id"]})
+    await real_db["billing_invoice_keys"].update_many(
+        {"enrollment_id": "enr-late2"}, {"$set": {"status": "claimed"}}
+    )
+
+    await _repo(real_db).generate_monthly_payments(PERIOD)
+
+    lines = await real_db["invoice_lines"].count_documents({"invoice_id": invoice["invoice_id"]})
+    assert lines >= 1
