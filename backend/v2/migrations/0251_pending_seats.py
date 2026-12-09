@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
-version = "0250_pending_seats"
+version = "0251_pending_seats"
 
 _OPEN = ["pending", "activating"]
 

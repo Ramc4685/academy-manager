@@ -1,4 +1,4 @@
-"""``PendingSeatRepository`` over ``pending_seats`` (migration 0250)."""
+"""``PendingSeatRepository`` over ``pending_seats`` (migration 0251)."""
 
 from __future__ import annotations
 
