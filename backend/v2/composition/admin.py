@@ -3735,6 +3735,8 @@ def compose_admin(
                 billing_start_date=_parse_start_date(start_date),
                 calculated_by="admin",
                 student_id=student_id,
+                # Roster adds are invoiced (pay first): quote what the invoice charges.
+                count_from_billing_start=True,
             )
         )
 
