@@ -138,7 +138,7 @@ class MongoEnrollmentBillingTargetReader:
         if is_not_billed(enrollment):
             return base
         timezone_name = await resolve_session_doc_timezone(
-            academy_timezone_lookup(self._db), session or {"academy_id": academy_id}
+            academy_timezone_lookup(self._db), session or {"academy_id": current_academy_id()}
         )
         if await monthly_skip_reason(
             self._db,
