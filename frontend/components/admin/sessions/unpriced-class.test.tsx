@@ -32,7 +32,7 @@ describe("unpriced class (S10)", () => {
 
   it("enroll and Add-and-enroll wait for the acknowledgement", () => {
     expect(src("sessions/[id]/dialogs.tsx")).toContain(
-      "disabled={mutation.isPending || (unpriced && !acknowledged)}",
+      '(unpriced && (!acknowledged || billingMode !== "free"))',
     );
     expect(src("families/QuickAddFamily.tsx")).toContain(
       "disabled={add.isPending || (chosenUnpriced && !unpricedAck)}",

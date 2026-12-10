@@ -30,6 +30,7 @@ describe("refreshAfterEnrollmentChange (S26)", () => {
       ["admin", "student", "stu-1"],
       ["admin", "families", "par-1", "billing", "sibling-discount"],
       ["admin", "enrollments"],
+      ["admin", "pending-seats"],
       ["admin", "session"],
       ["admin", "sessions"],
       ["admin", "families"],

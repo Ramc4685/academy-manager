@@ -466,6 +466,12 @@ class MongoEnrollmentWriter(TenantScopedRepository):
             {"$set": {"enrolled_at": enrolled_at, "updated_at": datetime.now(UTC)}},
         )
 
+    async def set_resumed_at(self, enrollment_id: str, resumed_at: datetime) -> None:
+        await self._update_one(
+            {"enrollment_id": enrollment_id},
+            {"$set": {"resumed_at": resumed_at, "updated_at": datetime.now(UTC)}},
+        )
+
     @staticmethod
     def _to_domain(doc: dict[str, object]) -> Enrollment:
         # Older rows stored the hold return date as an ISO string; newer ones

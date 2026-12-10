@@ -15,6 +15,27 @@ import pytest
 from fastapi.testclient import TestClient
 
 
+def _enroll_directly(client: Any) -> str:
+    """Seat a student without the route: a free seat needs the owner, and
+    these tests act as a plain admin."""
+    import asyncio
+
+    from backend.v2.contexts.enrollment.application.use_cases.admin_writes import (
+        EditRosterAddCommand,
+    )
+    from backend.v2.interfaces.admin.deps import get_admin_use_cases
+
+    use_cases = client.app.dependency_overrides[get_admin_use_cases]()
+    enrollment = asyncio.run(
+        use_cases.edit_roster_add.execute(
+            EditRosterAddCommand(
+                session_id="sess-1", student_id="st-1", parent_id="p-1", full_name="Alice"
+            )
+        )
+    )
+    return enrollment.enrollment_id
+
+
 def _enroll(client: Any) -> str:
     created = client.post(
         "/api/v2/admin/enrollments",
@@ -23,6 +44,7 @@ def _enroll(client: Any) -> str:
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     assert created.status_code == 200, created.text
@@ -96,7 +118,7 @@ def test_second_withdraw_is_a_409_conflict(admin_client) -> None:
 
 def test_plain_admin_cannot_withdraw_with_credit_outcome(admin_only_client) -> None:
     """Same answer the old owner-only approve route gave: 404, nothing written."""
-    enrollment_id = _enroll(admin_only_client)
+    enrollment_id = _enroll_directly(admin_only_client)
 
     response = _withdraw(admin_only_client, enrollment_id, "credit")
 
@@ -107,7 +129,7 @@ def test_plain_admin_cannot_withdraw_with_credit_outcome(admin_only_client) -> N
 
 
 def test_plain_admin_can_still_withdraw_with_refund_or_adjustment(admin_only_client) -> None:
-    enrollment_id = _enroll(admin_only_client)
+    enrollment_id = _enroll_directly(admin_only_client)
 
     response = _withdraw(admin_only_client, enrollment_id, "adjustment")
 

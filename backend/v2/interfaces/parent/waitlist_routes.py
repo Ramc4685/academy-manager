@@ -45,14 +45,19 @@ async def confirm_waitlist_offer(
 ) -> WaitlistOfferConfirmation:
     confirm = use_cases.confirm_waitlist_offer
     assert confirm is not None  # wired by compose_parent
-    enrollment_id = await confirm.execute(
+    outcome = await confirm.confirm(
         waitlist_id,
         # Scoped to the signed-in parent: the id travels in an email link, so
         # the use case refuses anybody else's offer as "not found".
         parent_id=claims.user_id,
         actor_id=claims.user_id,
     )
-    return WaitlistOfferConfirmation(waitlist_id=waitlist_id, enrollment_id=enrollment_id)
+    return WaitlistOfferConfirmation(
+        waitlist_id=waitlist_id,
+        enrollment_id=outcome.enrollment_id,
+        invoice_id=outcome.invoice_id,
+        payment_due_by=outcome.payment_due_by,
+    )
 
 
 @router.post("/waitlist/{waitlist_id}/decline", response_model=WaitlistOfferDecline)

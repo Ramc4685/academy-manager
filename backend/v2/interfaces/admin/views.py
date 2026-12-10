@@ -824,6 +824,12 @@ class AdminEnrollmentView(BaseModel):
     #: per-row history request. None when the seat has no events.
     latest_event_type: str | None = None
     latest_event_date: str | None = None
+    #: Pay-first roster add (2026-12-08): set while the seat waits on the
+    #: first month's invoice; ``status`` then reads ``pending_payment``.
+    hold_id: str | None = None
+    invoice_id: str | None = None
+    amount_cents: int | None = None
+    payment_due_by: datetime | None = None
 
 
 class AdminEnrollmentList(BaseModel):
@@ -837,6 +843,36 @@ class EditRosterAddRequest(BaseModel):
     full_name: str
     #: D-10: optional pathway level; omitted means the first level.
     start_level_id: str | None = None
+    #: Pay-first (2026-12-08). ``payment_link``: hold the seat 48h and email
+    #: the family the prorated first month; active once paid.
+    #: ``record_payment``: staff took the money now; recorded, then active.
+    #: ``free``: owner only; active now and marked Not billed.
+    billing_mode: Literal["payment_link", "record_payment", "free"] = "payment_link"
+    payment_method: Literal["cash", "check", "zelle", "venmo", "bank_transfer", "other"] = "cash"
+    reference_number: str | None = Field(default=None, max_length=120)
+    #: ``record_payment``: the amount staff took, as shown to them. The add
+    #: is refused (and the seat freed) when the first month prices otherwise.
+    amount_received_cents: int | None = Field(default=None, ge=0)
+    free_reason: Literal["owner_child", "coach_child", "scholarship", "other"] = "scholarship"
+
+
+class PendingSeatView(BaseModel):
+    hold_id: str
+    session_id: str
+    student_id: str
+    student_name: str
+    parent_id: str
+    source: str
+    status: str
+    invoice_id: str | None = None
+    amount_cents: int = 0
+    period: str | None = None
+    expires_at: datetime
+    created_at: datetime
+
+
+class PendingSeatList(BaseModel):
+    pending: list[PendingSeatView]
 
 
 class TransferEnrollmentRequest(BaseModel):

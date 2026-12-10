@@ -249,6 +249,15 @@ export interface AdminEnrollmentList {
   enrollments: AdminEnrollmentView[];
 }
 
+/**
+ * Pay first (2026-12-08). `payment_link` (default): hold the seat 48h and email
+ * the prorated first month. `record_payment`: staff took the money now.
+ * `free`: owner only; seated now and marked Not billed.
+ */
+export type RosterAddBillingMode = "payment_link" | "record_payment" | "free";
+
+export type ManualPaymentMethodValue = "cash" | "check" | "zelle" | "venmo" | "bank_transfer" | "other";
+
 export interface CreateEnrollmentRequest {
   session_id: string;
   student_id: string;
@@ -256,6 +265,20 @@ export interface CreateEnrollmentRequest {
   full_name: string;
   /** D-10: omitted places a new child on the first pathway level. */
   start_level_id?: string;
+  billing_mode?: RosterAddBillingMode;
+  payment_method?: ManualPaymentMethodValue;
+  reference_number?: string | null;
+  /** record_payment: the amount staff took; refused if the first month differs. */
+  amount_received_cents?: number | null;
+}
+
+export interface RosterAddResult extends Omit<AdminEnrollmentView, "status"> {
+  /** `pending_payment` while the seat waits on the first month's invoice. */
+  status: EnrollmentStatus | "pending_payment";
+  hold_id?: string | null;
+  invoice_id?: string | null;
+  amount_cents?: number | null;
+  payment_due_by?: string | null;
 }
 
 export interface TransferEnrollmentRequest {
@@ -2121,8 +2144,8 @@ export function listSessionEnrollments(sessionId: string): Promise<AdminEnrollme
   });
 }
 
-export function createEnrollment(payload: CreateEnrollmentRequest): Promise<AdminEnrollmentView> {
-  return apiFetch<AdminEnrollmentView>("/admin/enrollments", {
+export function createEnrollment(payload: CreateEnrollmentRequest): Promise<RosterAddResult> {
+  return apiFetch<RosterAddResult>("/admin/enrollments", {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -2283,6 +2306,21 @@ export function skipWaitlistEntry(waitlistId: string): Promise<void> {
 
 export function deleteWaitlistEntry(waitlistId: string): Promise<void> {
   return apiFetch<void>(`/admin/waitlist/${waitlistId}`, { method: "DELETE" });
+}
+
+// ---------------------------------------------------------------------------
+// Seats held until the family pays the first month (pay-first)
+// ---------------------------------------------------------------------------
+
+export type PendingSeatView = components["schemas"]["PendingSeatView"];
+export type PendingSeatList = components["schemas"]["PendingSeatList"];
+
+export function listPendingSeats(sessionId: string): Promise<PendingSeatList> {
+  return apiFetch<PendingSeatList>(`/admin/sessions/${sessionId}/pending-seats`, { method: "GET" });
+}
+
+export function cancelPendingSeat(holdId: string): Promise<PendingSeatList> {
+  return apiFetch<PendingSeatList>(`/admin/pending-seats/${holdId}/cancel`, { method: "POST" });
 }
 
 // ---------------------------------------------------------------------------

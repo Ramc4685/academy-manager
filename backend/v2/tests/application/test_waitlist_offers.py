@@ -558,3 +558,70 @@ async def test_staff_confirm_unaffected_by_switch_off() -> None:
     enrollment_id = await confirm.execute("wl-1", actor_id="admin-1")
 
     assert enrollments.rows[enrollment_id].status == "active"
+
+
+# --- Pay-first (2026-12-08): a confirm holds the seat until paid ----------
+
+
+def _pay_first(confirm, enrollments, *, amount_cents: int = 6_000):
+    from backend.v2.contexts.enrollment.application.use_cases.pending_seats import (
+        ActivatePendingSeat,
+        HoldSeatForPayment,
+    )
+    from backend.v2.tests.application.test_pending_seats import FakeHolds, FakeInvoicer
+
+    async def create_if_absent(enrollment: Enrollment) -> bool:
+        if enrollment.enrollment_id in enrollments.rows:
+            return False
+        enrollments.rows[enrollment.enrollment_id] = enrollment
+        return True
+
+    enrollments.create_if_absent = create_if_absent
+    holds = FakeHolds()
+    invoicer = FakeInvoicer(amount_cents=amount_cents)
+    activate = ActivatePendingSeat(
+        holds=holds, enrollments=enrollments, academy_id=lambda: ACADEMY, clock=lambda: NOW
+    )
+    confirm.set_pay_first(
+        hold=HoldSeatForPayment(
+            holds=holds,
+            invoicer=invoicer,
+            activate=activate,
+            academy_id=lambda: ACADEMY,
+            clock=lambda: NOW,
+        ),
+        holds=holds,
+    )
+    return holds, invoicer, activate
+
+
+@pytest.mark.asyncio
+async def test_pay_first_confirm_holds_the_seat_behind_an_invoice() -> None:
+    waitlist, _sessions, enrollments, _ = await _offered_pair()
+    confirm = _confirm(waitlist, enrollments, FakeOutbox())
+    holds, invoicer, activate = _pay_first(confirm, enrollments)
+
+    outcome = await confirm.confirm("wl-1", parent_id="par-1")
+
+    assert outcome.invoice_id == "inv-1"
+    assert enrollments.rows == {}  # not on the roster until paid
+    assert waitlist.entries["wl-1"].status == "promoted"
+    # A double-click returns the same pending hold, not a second invoice.
+    again = await confirm.confirm("wl-1", parent_id="par-1")
+    assert again.invoice_id == "inv-1" and len(invoicer.issued) == 1
+
+    (hold,) = holds.rows.values()
+    await activate.execute(hold.hold_id)
+    assert enrollments.rows[outcome.enrollment_id].status == "active"
+
+
+@pytest.mark.asyncio
+async def test_pay_first_confirm_with_nothing_due_seats_at_once() -> None:
+    waitlist, _sessions, enrollments, _ = await _offered_pair()
+    confirm = _confirm(waitlist, enrollments, FakeOutbox())
+    _pay_first(confirm, enrollments, amount_cents=0)
+
+    outcome = await confirm.confirm("wl-1", parent_id="par-1")
+
+    assert outcome.invoice_id is None
+    assert enrollments.rows[outcome.enrollment_id].status == "active"

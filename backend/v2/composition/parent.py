@@ -98,6 +98,7 @@ from backend.v2.contexts.billing.application.use_cases.start_checkout import (
     StartCheckoutCommand,
     StartCheckoutResult,
 )
+from backend.v2.contexts.billing.domain.checkout_hold import place_checkout_hold
 from backend.v2.contexts.billing.domain.connected_account import ConnectedAccount
 from backend.v2.contexts.billing.domain.errors import (
     AutopayClassUnpriced,
@@ -2292,7 +2293,7 @@ def compose_parent(
         # opted-in case also picks up autopay activation from it.
         redirect_success_url = _success_url_with_checkout_session_placeholder(success_url)
         try:
-            _, url = await invoice_stripe.create_invoice_checkout_session(
+            checkout_session_id, url = await invoice_stripe.create_invoice_checkout_session(
                 invoice_id=f"balance-{parent_id[:8]}",
                 amount_cents=total_cents,
                 currency=currency,
@@ -2335,6 +2336,27 @@ def compose_parent(
                 "balance payment unavailable",
                 reason=CHECKOUT_FAILURE_STRIPE_ERROR,
             ) from exc
+        # Same hold SendInvoice places (#434): autopay and the pay-first expiry
+        # stand off while the parent may still pay. The webhook releases every
+        # invoice in ``invoice_ids``.
+        now = datetime.now(UTC)
+        for invoice_id in invoice_ids_sorted:
+            try:
+                invoice = await billing_ledger_repo.get_invoice(invoice_id)
+                if invoice is not None:
+                    await billing_ledger_repo.save_invoice(
+                        place_checkout_hold(
+                            invoice, checkout_session_id=checkout_session_id, now=now
+                        )
+                    )
+            except Exception:
+                log.error(
+                    "start_balance_payment: FAILED to hold invoice=%s for checkout "
+                    "session=%s; autopay may double-charge it",
+                    invoice_id,
+                    checkout_session_id,
+                    exc_info=True,
+                )
         return {"redirect_url": url}
 
     async def quote_enrollment(

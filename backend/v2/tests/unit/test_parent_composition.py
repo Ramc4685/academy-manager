@@ -649,6 +649,14 @@ async def test_parent_balance_payment_without_flag_omits_autopay_kwargs(
     call = stripe.invoice_checkout_calls[0]
     assert "save_payment_method_for_autopay" not in call
     assert "autopay_enrollment_ids" not in call
+    # Every invoice the session collects is held, as SendInvoice does, so
+    # autopay and a pay-first expiry stand off while the parent may pay.
+    held = {
+        u["query"]["invoice_id"]
+        for u in db["invoices"].updates
+        if u["update"].get("$set", {}).get("checkout_hold_session_id") == "cs_invoice_test"
+    }
+    assert held == {"inv-1", "inv-2"}
     assert not _key_base(call["idempotency_key"]).endswith(":autopay-optin")
     # Issue #635: the balance path also always returns with a
     # checkout_session_id so the settlement poll can run without autopay.

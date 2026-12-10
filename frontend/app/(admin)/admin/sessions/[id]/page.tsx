@@ -64,6 +64,7 @@ import {
   SessionAssistantsDialog,
   SessionEditDialog,
 } from "./SessionEditing";
+import { PendingPaymentSeats } from "./PendingPaymentSeats";
 import { WaitlistTable } from "./WaitlistTable";
 import { WelcomeEmailTab } from "./WelcomeEmailTab";
 
@@ -515,6 +516,7 @@ export default function AdminSessionDetailPage() {
           {session && (
             <RosterMetrics enrollments={enrollments} capacity={session.capacity} />
           )}
+          <PendingPaymentSeats sessionId={sessionId} academyTimezone={session?.timezone ?? null} />
           <div
             role="tablist"
             aria-label="Roster view"

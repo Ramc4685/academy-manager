@@ -10,6 +10,10 @@ from typing import Any, Protocol
 from pydantic import BaseModel, Field
 
 from backend.v2.contexts.billing.application.use_cases.issue_refund import IssueRefundCommand
+from backend.v2.contexts.enrollment.application.first_month_billing import (
+    EnrollmentFirstMonthBilling,
+    bill_new_enrollment_quietly,
+)
 from backend.v2.contexts.enrollment.application.ports import (
     EnrollmentEventRepository,
     EnrollmentLevelPlacement,
@@ -332,10 +336,18 @@ class AdminRegistrationReview:
         # `set_seat_broker`, the same pattern as EditRosterAdd et al.
         self._seat_broker = seat_broker
         self._placement: EnrollmentLevelPlacement | None = None
+        self._first_month_billing: EnrollmentFirstMonthBilling | None = None
         self._now = clock
 
     def set_seat_broker(self, seat_broker: SeatBroker) -> None:
         self._seat_broker = seat_broker
+
+    def set_first_month_billing(self, billing: EnrollmentFirstMonthBilling) -> None:
+        """Attached from ``main.py`` like ``set_seat_broker``. Bills the
+        approval month only when it is LATER than the month the registration
+        started: checkout owns the first month (see
+        ``in_new_enrollment_scope``)."""
+        self._first_month_billing = billing
 
     def set_level_placement(self, placement: EnrollmentLevelPlacement) -> None:
         """D-10, attached from ``main.py`` like ``set_seat_broker``."""
@@ -567,6 +579,7 @@ class AdminRegistrationReview:
                 }
             )
             await self._complete_review(decided, app)
+            await bill_new_enrollment_quietly(self._first_month_billing, enrollment.enrollment_id)
             await self._place_on_level(student_id, command)
             try:
                 await self._link_trial_conversion(decided)

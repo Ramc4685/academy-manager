@@ -127,6 +127,7 @@ JOB_STALE_AFTER: dict[str, timedelta] = {
     # Issue #828: hourly waitlist-offer sweep. Three missed ticks is a real
     # stall, and a stalled sweep means held seats nobody can claim.
     "sweep_expired_waitlist_offers": timedelta(hours=3),
+    "process_pending_seats": timedelta(minutes=30),
     # Mobile M5 (D3): hourly account-deletion executor.
     "execute_account_deletions": timedelta(hours=3),
     "send_ops_digest": timedelta(hours=26),

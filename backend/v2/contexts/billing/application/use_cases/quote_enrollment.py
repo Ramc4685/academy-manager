@@ -45,6 +45,11 @@ class QuoteEnrollmentCommand:
     #: supersedes ``billing_start_at``, which then only carries the "no start
     #: date given, start now" fallback.
     billing_start_date: date | None = None
+    #: Price as the first-month INVOICE does (every class from the start on),
+    #: not as a parent's live checkout does (classes already begun or inside
+    #: the same-day cutoff dropped). Staff roster adds are invoiced, so the
+    #: amount staff collect at the desk must match the invoice to the cent.
+    count_from_billing_start: bool = False
 
 
 #: Tries at a quote that keeps overlapping an owner's plan price change edit.
@@ -106,6 +111,7 @@ class QuoteEnrollment:
                 billing_start_at=billing_start_at,
                 calculated_at=now,
                 calculated_by=cmd.calculated_by,
+                count_from_billing_start=cmd.count_from_billing_start,
             )
 
         async def _persist(snapshot: BillingCalculationSnapshot) -> BillingCalculationSnapshot:

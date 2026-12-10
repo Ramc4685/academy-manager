@@ -181,6 +181,18 @@ async def test_no_show_is_a_campaign_with_a_link_to_request_again() -> None:
     assert 'href="https://floodlit.courtmastr.com/parent/requests"' in call["body"]
 
 
+async def test_attended_invites_the_family_to_register_and_pay() -> None:
+    adapter, sender = _adapter()
+    with tenant_scope(ACADEMY_ID):
+        assert await adapter.trial_attended(trial=_trial(status="completed")) == "sent"
+    (call,) = sender.calls
+    # Marketing, not a receipt: unsubscribe preferences apply.
+    assert call["category"] is EmailCategory.CAMPAIGN
+    assert call["subject"].startswith("Keep ")
+    assert "first month" in call["body"]
+    assert 'href="https://floodlit.courtmastr.com/parent/onboarding"' in call["body"]
+
+
 async def test_checkout_recovery_links_back_to_the_wizard() -> None:
     adapter, sender = _adapter()
     application = Application(

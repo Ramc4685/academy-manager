@@ -924,10 +924,9 @@ class HandleWebhookEvent:
             elif metadata.get("type") == "balance_payment" or metadata.get("invoice_ids"):
                 await self._handle_balance_checkout_completed(event)
             else:
-                log.info(
-                    "checkout.session.async_payment_succeeded ignored session=%s",
-                    event.get("data", {}).get("object", {}).get("id"),
-                )
+                # A registration checkout paid by bank debit: completed left it
+                # pending; the session now reads paid (C3).
+                await self._on_checkout_completed(event)
         elif event_type == "checkout.session.async_payment_failed":
             metadata = self._event_metadata(event)
             if (
@@ -938,10 +937,7 @@ class HandleWebhookEvent:
             ):
                 await self._handle_checkout_async_payment_failed(event)
             else:
-                log.info(
-                    "checkout.session.async_payment_failed ignored session=%s",
-                    event.get("data", {}).get("object", {}).get("id"),
-                )
+                await self._on_checkout_async_payment_failed(event)
         elif event_type == "payment_intent.succeeded":
             metadata = self._event_metadata(event)
             if metadata.get("source") in _OFF_SESSION_CHARGE_SOURCES:
@@ -1553,6 +1549,26 @@ class HandleWebhookEvent:
             return
         if payment.status == "succeeded":
             return  # already processed
+        if obj.get("payment_status") not in ("paid", "no_payment_required"):
+            # A bank debit still settling (C3): redirects and "completed" never
+            # prove payment. Keep the PaymentIntent so its failure finds this
+            # payment; async_payment_succeeded marks it paid, async_payment_failed
+            # or payment_intent.payment_failed marks it failed.
+            if obj.get("payment_intent") and not payment.stripe_payment_intent_id:
+                await self._payments.save(
+                    payment.model_copy(
+                        update={
+                            "stripe_payment_intent_id": obj.get("payment_intent"),
+                            "updated_at": self._now(),
+                        }
+                    )
+                )
+            log.info(
+                "checkout.completed unsettled checkout_id=%s payment_status=%s",
+                checkout_id,
+                obj.get("payment_status"),
+            )
+            return
         updated = payment.model_copy(
             update={
                 "status": "succeeded",
@@ -2046,12 +2062,28 @@ class HandleWebhookEvent:
         )
         return True
 
+    async def _on_checkout_async_payment_failed(self, event: dict[str, Any]) -> None:
+        """A registration checkout's bank debit failed after completion (C3)."""
+        obj = event["data"]["object"]
+        payment = await self._payments.get_by_checkout_session(str(obj.get("id") or ""))
+        if payment is None:
+            log.info("checkout.async_payment_failed for unknown checkout_id=%s", obj.get("id"))
+            return
+        await self._mark_payment_failed(payment, reason="ACH debit failed")
+
     async def _on_payment_failed(self, event: dict[str, Any]) -> None:
         pi = event["data"]["object"]
         pi_id = pi["id"]
         payment = await self._payments.get_by_stripe_pi(pi_id)
         if payment is None:
             return
+        await self._mark_payment_failed(
+            payment, reason=str(pi.get("last_payment_error", {}).get("message", "unknown"))
+        )
+
+    async def _mark_payment_failed(self, payment: Payment, *, reason: str) -> None:
+        if payment.status == "failed":
+            return  # async_payment_failed and payment_failed both land: record it once
         updated = payment.model_copy(update={"status": "failed", "updated_at": self._now()})
         await self._payments.save(updated)
         await self._outbox.append(
@@ -2062,7 +2094,7 @@ class HandleWebhookEvent:
                     payment_id=updated.payment_id,
                     parent_id=updated.parent_id,
                     session_id=updated.session_id,
-                    reason=str(pi.get("last_payment_error", {}).get("message", "unknown")),
+                    reason=reason,
                 ),
             )
         )

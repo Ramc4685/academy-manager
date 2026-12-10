@@ -44,6 +44,7 @@ def _enrollment(status: str = "active") -> Enrollment:
 @dataclass
 class FakeEnrollments:
     rows: dict[str, Enrollment]
+    resumed_at: dict[str, datetime] = field(default_factory=dict)
 
     async def create(self, enrollment: Enrollment) -> None:
         self.rows[enrollment.enrollment_id] = enrollment
@@ -53,6 +54,9 @@ class FakeEnrollments:
 
     async def update_status(self, enrollment_id: str, status: str) -> None:
         self.rows[enrollment_id] = self.rows[enrollment_id].model_copy(update={"status": status})
+
+    async def set_resumed_at(self, enrollment_id: str, resumed_at: datetime) -> None:
+        self.resumed_at[enrollment_id] = resumed_at
 
     async def mark_withdrawn_if_open(
         self, enrollment_id: str, *, withdrawal_date: datetime
@@ -373,6 +377,8 @@ async def test_resume_clears_pause_waitlist_and_reserves_seat() -> None:
     assert enrollments.rows["enr-1"].status == "active"
     assert sessions.reserved["sess-1"] == 1
     assert [entry.status for entry in waitlist.entries] == ["removed"]
+    # G5: the daily billing sweep bills the rest of the month from this stamp.
+    assert enrollments.resumed_at == {"enr-1": _now()}
 
 
 @pytest.mark.asyncio

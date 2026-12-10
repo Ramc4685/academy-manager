@@ -13,6 +13,7 @@ from pymongo.errors import DuplicateKeyError
 from backend.v2.contexts.billing.application.admin_payment_settlement import dispute_fields
 from backend.v2.contexts.billing.application.use_cases.admin_payment_ops import (
     GenerateMonthlyPaymentsResult,
+    NewEnrollmentScope,
 )
 from backend.v2.contexts.billing.domain.errors import (
     PaymentNotFound,
@@ -503,8 +504,12 @@ class MongoPaymentRepository(TenantScopedRepository):
             return "stripe_synced"
         return None
 
-    async def generate_monthly_payments(self, period: str) -> GenerateMonthlyPaymentsResult:
-        return await MongoMonthlyBillingGenerator(self).generate_monthly_payments(period)
+    async def generate_monthly_payments(
+        self, period: str, *, scope: NewEnrollmentScope | None = None
+    ) -> GenerateMonthlyPaymentsResult:
+        return await MongoMonthlyBillingGenerator(self).generate_monthly_payments(
+            period, scope=scope
+        )
 
     # ------------------------------------------------------------------
     # SessionLoader port implementation

@@ -221,9 +221,9 @@ def test_scheduler_job_tables_cover_every_registered_job() -> None:
     registered = set(re.findall(r'id="(\w+)"', source))
 
     assert (
-        len(registered) == 29
+        len(registered) == 30
     )  # +level-ups, +evening wins, +report cards, +account deletions, +3 trial nudges, +nurture,
-    # +owner alert resend (L9), +referrals (L9 C2), +campaign queue (L11)
+    # +owner alert resend (L9), +referrals (L9 C2), +campaign queue (L11), +pending seats
     assert registered == set(JOB_STALE_AFTER)
     assert registered == set(SCHEDULED_JOB_MONITORS)
     # Every leased wrapper names a registered job, so a typo cannot leave a
@@ -307,10 +307,12 @@ class _FakeResult:
         created: int = 0,
         skipped_existing: int = 0,
         failed_repair: int = 0,
+        failed_rows: int = 0,
     ) -> None:
         self.created = created
         self.skipped_existing = skipped_existing
         self.failed_repair = failed_repair
+        self.failed_rows = failed_rows
 
 
 def _settings_getter(by_academy: dict[str, object]):
@@ -589,6 +591,53 @@ async def test_partial_run_with_failed_repair_is_not_recorded() -> None:
     assert attempts == ["2026-09", "2026-09"]
     assert second["partial_run_count"] == 0
     assert db.generation_runs.periods_for("academy-a") == ["2026-08", "2026-09"]
+
+
+@pytest.mark.asyncio
+async def test_a_run_with_a_failed_enrollment_row_is_not_recorded() -> None:
+    """G4: the generator now logs and counts a row whose billing raised instead
+    of aborting the academy. The period stays unrecorded so the next tick
+    retries that row; the rows that worked are idempotent."""
+    db = _FakeDb()
+    _seed_history(db, "academy-a", "2026-08")
+
+    async def _one_bad_row(period: str) -> _FakeResult:
+        return _FakeResult(created=11, failed_rows=1)
+
+    totals = await _run_monthly_invoice_generation(
+        db=db,
+        academy_ids=["academy-a"],
+        get_billing_settings=_settings_getter({"academy-a": _FakeSettings(1)}),
+        generate=_one_bad_row,
+        now=datetime(2026, 9, 1, 3, 0),
+    )
+
+    assert totals["created"] == 11
+    assert totals["failed_rows"] == 1
+    assert totals["partial_run_count"] == 1
+    assert db.generation_runs.periods_for("academy-a") == ["2026-08"]
+
+
+@pytest.mark.asyncio
+async def test_a_late_run_with_a_failed_row_is_still_retried() -> None:
+    """A run after billing_day is a catch-up for the CURRENT month: a failed row
+    must still leave the month unrecorded, or that family is never billed."""
+    db = _FakeDb()
+    _seed_history(db, "academy-a", "2026-08")
+
+    async def _one_bad_row(period: str) -> _FakeResult:
+        return _FakeResult(created=7, failed_rows=1)
+
+    totals = await _run_monthly_invoice_generation(
+        db=db,
+        academy_ids=["academy-a"],
+        get_billing_settings=_settings_getter({"academy-a": _FakeSettings(1)}),
+        generate=_one_bad_row,
+        now=datetime(2026, 9, 2, 3, 0),
+    )
+
+    assert totals["partial_run_count"] == 1
+    assert db.generation_runs.periods_for("academy-a") == ["2026-08"]
 
 
 # --- run-record write failures are not generation failures ------------------
@@ -1030,3 +1079,150 @@ def test_every_scheduler_loop_uses_the_mode_aware_fallback() -> None:
     assert call_args, "expected scheduler loops"
     offenders = [args for args in call_args if "scheduler_fallback_academy_id" not in args]
     assert not offenders, offenders
+
+
+# --- First-month billing: daily sweep for enrollments created after billing_day
+
+
+@pytest.mark.asyncio
+async def test_new_enrollment_sweep_runs_once_the_period_is_recorded() -> None:
+    """A student added on the 12th, after a billing_day=5 run, is invoiced by
+    the next daily tick instead of waiting for next month's run."""
+    db = _FakeDb()
+    _seed_history(db, "academy-a", "2026-08", "2026-09")
+    generated: list[str] = []
+    swept: list[str] = []
+
+    async def _generate(period: str) -> _FakeResult:
+        generated.append(period)
+        return _FakeResult(created=4)
+
+    async def _sweep(period: str) -> _FakeResult:
+        swept.append(period)
+        return _FakeResult(created=1)
+
+    totals = await _run_monthly_invoice_generation(
+        db=db,
+        academy_ids=["academy-a"],
+        get_billing_settings=_settings_getter({"academy-a": _FakeSettings(5)}),
+        generate=_generate,
+        now=datetime(2026, 9, 12, 3, 0),
+        generate_new_enrollments=_sweep,
+    )
+
+    assert generated == []
+    # Past the 2nd the prior month is left alone: sweeping it all month would
+    # bill old adds staff settled by hand.
+    assert swept == ["2026-09"]
+    assert totals["new_enrollment_sweep_created"] == 1
+    assert _monthly_generation_retry_reason(totals) is None
+
+
+@pytest.mark.asyncio
+async def test_new_enrollment_sweep_waits_for_billing_day() -> None:
+    """Before billing_day the period is unrecorded: the billing_day run itself
+    will bill every enrollment, new ones included."""
+    db = _FakeDb()
+    _seed_history(db, "academy-a", "2026-08")
+    swept: list[str] = []
+
+    async def _generate(period: str) -> _FakeResult:
+        return _FakeResult(created=0)
+
+    async def _sweep(period: str) -> _FakeResult:
+        swept.append(period)
+        return _FakeResult(created=1)
+
+    await _run_monthly_invoice_generation(
+        db=db,
+        academy_ids=["academy-a"],
+        get_billing_settings=_settings_getter({"academy-a": _FakeSettings(15)}),
+        generate=_generate,
+        now=datetime(2026, 9, 2, 3, 0),
+        generate_new_enrollments=_sweep,
+    )
+
+    assert swept == ["2026-08"]  # recorded prior month only
+
+
+@pytest.mark.asyncio
+async def test_new_enrollment_sweep_skips_the_tick_that_just_generated() -> None:
+    db = _FakeDb()
+    _seed_history(db, "academy-a", "2026-08")
+    swept: list[str] = []
+
+    async def _generate(period: str) -> _FakeResult:
+        return _FakeResult(created=4)
+
+    async def _sweep(period: str) -> _FakeResult:
+        swept.append(period)
+        return _FakeResult(created=1)
+
+    await _run_monthly_invoice_generation(
+        db=db,
+        academy_ids=["academy-a"],
+        get_billing_settings=_settings_getter({"academy-a": _FakeSettings(2)}),
+        generate=_generate,
+        now=datetime(2026, 9, 2, 3, 0),
+        generate_new_enrollments=_sweep,
+    )
+
+    assert swept == ["2026-08"]  # not the month this tick just generated
+
+
+@pytest.mark.asyncio
+async def test_new_enrollment_sweep_failure_is_counted_not_retried() -> None:
+    db = _FakeDb()
+    _seed_history(db, "academy-a", "2026-08", "2026-09")
+
+    async def _generate(period: str) -> _FakeResult:
+        return _FakeResult(created=0)
+
+    async def _sweep(period: str) -> _FakeResult:
+        raise RuntimeError("mongo blip")
+
+    totals = await _run_monthly_invoice_generation(
+        db=db,
+        academy_ids=["academy-a"],
+        get_billing_settings=_settings_getter({"academy-a": _FakeSettings(5)}),
+        generate=_generate,
+        now=datetime(2026, 9, 12, 3, 0),
+        generate_new_enrollments=_sweep,
+    )
+
+    assert totals["new_enrollment_sweep_failed"] == 1
+    assert _monthly_generation_retry_reason(totals) is None
+
+
+@pytest.mark.asyncio
+async def test_new_enrollment_sweep_covers_prior_month_on_first_days_only() -> None:
+    """A last-evening add whose creation-time call failed is swept on the 1st
+    or 2nd; on the 3rd the prior month is no longer swept."""
+    swept_by_day: dict[int, list[str]] = {}
+    for day in (1, 2, 3):
+        db = _FakeDb()
+        _seed_history(db, "academy-a", "2026-08", "2026-09")
+        swept: list[str] = []
+
+        async def _generate(period: str) -> _FakeResult:
+            return _FakeResult(created=0)
+
+        async def _sweep(period: str, swept: list[str] = swept) -> _FakeResult:
+            swept.append(period)
+            return _FakeResult(created=0)
+
+        await _run_monthly_invoice_generation(
+            db=db,
+            academy_ids=["academy-a"],
+            get_billing_settings=_settings_getter({"academy-a": _FakeSettings(28)}),
+            generate=_generate,
+            now=datetime(2026, 9, day, 3, 0),
+            generate_new_enrollments=_sweep,
+        )
+        swept_by_day[day] = swept
+
+    assert swept_by_day == {
+        1: ["2026-08", "2026-09"],
+        2: ["2026-08", "2026-09"],
+        3: ["2026-09"],
+    }

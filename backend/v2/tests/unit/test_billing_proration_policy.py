@@ -90,6 +90,44 @@ def test_backdated_elapsed_classes_are_excluded_with_audit_reason() -> None:
     assert quote.excluded_occurrences["sess-1:2026-05-12:18:00"] == "ELAPSED_BEFORE_ENROLLMENT"
 
 
+def test_an_invoice_counts_classes_from_the_join_date_not_the_run_date() -> None:
+    """G2: the backdated case above is a parent's live checkout quote. An
+    invoice for the same join date counts every class from it, whenever it
+    is calculated: run on the 16th it used to bill 3 of the 7 owed classes,
+    and on the 27th none."""
+    period = BillingPeriod.from_label("2026-05", timezone_name="America/Chicago")
+    occurrences = [
+        ClassOccurrence(
+            occurrence_id=f"sess-1:2026-05-{day:02d}:18:00",
+            session_id="sess-1",
+            start_at=datetime(2026, 5, day, 23, 0, tzinfo=UTC),
+            end_at=datetime(2026, 5, day + 1, 0, 0, tzinfo=UTC),
+            status="scheduled",
+            is_billable=True,
+            timezone="America/Chicago",
+        )
+        for day in (1, 5, 8, 12, 15, 19, 22, 26)
+    ]
+
+    for run_day in (16, 27):
+        quote = FirstMonthProrationPolicy().quote(
+            monthly_price_cents=10_000,
+            discount_cents=0,
+            period=period,
+            occurrences=occurrences,
+            billing_start_at=datetime(2026, 5, 5, 15, 0, tzinfo=UTC),
+            calculated_at=datetime(2026, 5, run_day, 15, 0, tzinfo=UTC),
+            calculated_by="SYSTEM",
+            count_from_billing_start=True,
+        )
+
+        # May 5 through 26: 7 classes, capped at the 8 a month sells → 7/8.
+        assert quote.final_amount_cents == 8_750, run_day
+        assert quote.excluded_occurrences == {"sess-1:2026-05-01:18:00": "BEFORE_BILLING_START"}, (
+            run_day
+        )
+
+
 def _september_thursdays(cancelled_day: int | None = None) -> list[ClassOccurrence]:
     rows = []
     for day in (3, 10, 17, 24):

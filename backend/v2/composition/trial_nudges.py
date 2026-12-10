@@ -43,6 +43,7 @@ from backend.v2.contexts.enrollment.application.use_cases.trial_nudges import (
     SendTrialNoShowFollowUps,
     SendTrialReminders,
 )
+from backend.v2.contexts.enrollment.domain.models import LIVE
 from backend.v2.contexts.enrollment.domain.self_service import TrialRequest
 from backend.v2.contexts.onboarding.application.use_cases.checkout_recovery import (
     SendCheckoutRecoveryNotices,
@@ -207,6 +208,40 @@ class TrialNudgeEmailAdapter:
             category=EmailCategory.CAMPAIGN,
         )
 
+    async def trial_attended(self, *, trial: TrialRequest) -> SendResult:
+        """Pay-first (2026-12-08): the trial was the free class; the next one
+        needs a registration, which takes the first month's payment."""
+        assert trial.parent_user_id is not None
+        doc = await self._academy_doc()
+        child = await self._child_name(trial)
+        title, _location = await self._session(trial.requested_session_id)
+        register_url = self._link(doc, "/parent/onboarding")
+        return await self._send(
+            doc,
+            trial.parent_user_id,
+            subject=f"Keep {child} going: register for {title}",
+            inner_html="".join(
+                [
+                    _para(
+                        f"Thanks for bringing <strong>{html.escape(child)}</strong> to the "
+                        f"free trial in {html.escape(title)}."
+                    ),
+                    _para(
+                        "The trial covers one class. To keep coming, register and pay the "
+                        "first month (prorated from your start date). "
+                        + (
+                            f'<a href="{html.escape(register_url)}">Register now</a>'
+                            if register_url
+                            else "Sign in to register"
+                        )
+                        + " and your seat is confirmed as soon as payment goes through."
+                    ),
+                    _para("Questions? Just reply to this email."),
+                ]
+            ),
+            category=EmailCategory.CAMPAIGN,
+        )
+
     async def checkout_recovery(self, *, application: Application) -> SendResult:
         doc = await self._academy_doc()
         child = application.child_profile.first_name.strip() or "your child"
@@ -318,6 +353,17 @@ class TrialNudgeEmailAdapter:
         )
 
 
+class _TrialRosterCheck:
+    """Is the trial child already on that class (seated by staff)?"""
+
+    def __init__(self, enrollments: Any) -> None:
+        self._enrollments = enrollments
+
+    async def is_on_roster(self, session_id: str, student_id: str) -> bool:
+        row = await self._enrollments.find_for_session_student(session_id, student_id)
+        return row is not None and row.status in LIVE
+
+
 @dataclass
 class TrialNudgesComposition:
     send_trial_reminders: SendTrialReminders
@@ -329,6 +375,9 @@ def compose_trial_nudges(db: Any, settings: Any) -> TrialNudgesComposition:
     from backend.v2.composition.digests import _build_email_sender
     from backend.v2.contexts.communications.infrastructure.mongo_audience_resolver import (
         MongoAudienceResolver,
+    )
+    from backend.v2.contexts.enrollment.infrastructure.mongo_enrollment_writer import (
+        MongoEnrollmentWriter,
     )
     from backend.v2.contexts.enrollment.infrastructure.mongo_occurrence_repo import (
         MongoSessionOccurrenceRepository,
@@ -376,7 +425,11 @@ def compose_trial_nudges(db: Any, settings: Any) -> TrialNudgesComposition:
             switch=switch,
         ),
         send_trial_no_show_follow_ups=SendTrialNoShowFollowUps(
-            trials=trials, send_repo=send_repo, notifier=notifier, switch=switch
+            trials=trials,
+            send_repo=send_repo,
+            notifier=notifier,
+            switch=switch,
+            roster=_TrialRosterCheck(MongoEnrollmentWriter(db)),
         ),
         send_checkout_recovery_notices=SendCheckoutRecoveryNotices(
             applications=MongoApplicationRepository(db),
