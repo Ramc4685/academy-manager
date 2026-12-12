@@ -226,7 +226,7 @@ class RecordRegistrationCheckoutPayment:
         except ValueError:
             log.info(
                 "registration_checkout_month_billed_concurrently",
-                extra={"enrollment_id": cmd.enrollment_id, "period": period},
+                extra={"enrollment_id": cmd.enrollment_id},
             )
             return None
         return await self._ledger.get_invoice(str(created["invoice_id"]))
