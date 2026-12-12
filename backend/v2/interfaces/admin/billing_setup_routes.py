@@ -176,7 +176,8 @@ async def invite_billing_setup_parent(
                 ProvisionParentLoginCommand(
                     parent_id=parent_id,
                     email=row.parent_email,
-                    display_name=row.parent_name,
+                    # No roster name: the email stands in (read as "name missing").
+                    display_name=row.parent_name or row.parent_email,
                     actor_id=claims.user_id,
                 ),
                 academy_id=claims.academy_id,

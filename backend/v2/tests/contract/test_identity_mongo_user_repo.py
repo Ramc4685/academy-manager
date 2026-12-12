@@ -1695,3 +1695,58 @@ async def test_a_login_invite_is_refused_when_firebase_returns_a_pending_deletio
 
     assert await db["academy_memberships"].count_documents({"user_id": "fb-pending"}) == 0
     assert await db["users"].count_documents({"firebase_uid": "fb-pending"}) == 0
+
+
+# ---------------------------------------------------------------------------
+# A later sign-up never overwrites a real parent name (real Mongo)
+# ---------------------------------------------------------------------------
+
+
+async def _seed_named_parent(real_db, display_name: str) -> None:
+    await real_db["users"].insert_one(
+        {
+            "user_id": "roster-parent-7",
+            "email": "seven@example.com",
+            "normalized_email": "seven@example.com",
+            "display_name": display_name,
+            "role": "parent",
+            "roles": ["parent"],
+            "status": "active",
+            "academy_id": "academy-b",
+        }
+    )
+
+
+@pytest.mark.asyncio
+async def test_sign_up_keeps_a_real_roster_name(real_db) -> None:
+    await _seed_named_parent(real_db, "Priya Raman")
+    repo = MongoUserRepository(real_db, default_academy_id="academy-b")
+
+    user = await repo.ensure_parent_user(
+        email="seven@example.com",
+        display_name="seven@example.com",
+        firebase_uid="fb-seven",
+        academy_id="academy-b",
+    )
+
+    stored = await real_db["users"].find_one({"user_id": "roster-parent-7"})
+    assert stored["display_name"] == "Priya Raman"
+    assert user.display_name == "Priya Raman"
+    assert stored["firebase_uid"] == "fb-seven"
+
+
+@pytest.mark.parametrize("stored_name", ["", "  ", "SEVEN@example.com"])
+@pytest.mark.asyncio
+async def test_sign_up_fills_a_blank_or_email_only_name(real_db, stored_name: str) -> None:
+    await _seed_named_parent(real_db, stored_name)
+    repo = MongoUserRepository(real_db, default_academy_id="academy-b")
+
+    await repo.ensure_parent_user(
+        email="seven@example.com",
+        display_name="Priya Raman",
+        firebase_uid="fb-seven",
+        academy_id="academy-b",
+    )
+
+    stored = await real_db["users"].find_one({"user_id": "roster-parent-7"})
+    assert stored["display_name"] == "Priya Raman"

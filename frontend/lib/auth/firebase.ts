@@ -92,6 +92,7 @@ declare global {
   interface Window {
     __E2E_FIREBASE__?: {
       verificationFailuresRemaining?: number;
+      registeredDisplayName?: string;
     };
   }
 }
@@ -120,9 +121,22 @@ export async function signInWithEmail(email: string, password: string): Promise<
   return user;
 }
 
-export async function registerWithEmail(email: string, password: string): Promise<User> {
-  if (E2E_BYPASS) return fakeE2EUser(email);
+export async function registerWithEmail(
+  email: string,
+  password: string,
+  name: string
+): Promise<User> {
+  if (E2E_BYPASS) {
+    if (typeof window !== "undefined") {
+      window.__E2E_FIREBASE__ = { ...window.__E2E_FIREBASE__, registeredDisplayName: name };
+    }
+    return fakeE2EUser(email);
+  }
   const { user } = await createUserWithEmailAndPassword(auth(), email, password);
+  // The name rides in the token's `name` claim, which registration reads.
+  await updateProfile(user, { displayName: name });
+  // Force a fresh token so the claim is present on the very next call.
+  await user.getIdToken(true);
   return user;
 }
 

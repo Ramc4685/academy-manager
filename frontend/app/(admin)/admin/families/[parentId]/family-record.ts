@@ -3,6 +3,7 @@
  * the Details tab and the child drawer, kept here so they are tested without
  * rendering. Spec: docs/design/people-crm/engineering-spec.md §4.
  */
+import { NAME_MISSING, isParentNameMissing } from "@/lib/format/parent-name";
 import type {
   CorrectableAttendanceStatus,
   FamilyIndexChild,
@@ -96,7 +97,11 @@ export function primaryContactRows(
   const email = family?.email ?? parent?.email ?? null;
   const phone = family?.phone ?? parent?.phone ?? null;
   return [
-    { label: "Name", value: name ?? "Not on file", testId: "details-parent-name" },
+    {
+      label: "Name",
+      value: isParentNameMissing(name, email) ? NAME_MISSING : (name ?? NAME_MISSING),
+      testId: "details-parent-name",
+    },
     { label: "Email", value: email ?? "Not on file", testId: "details-parent-email" },
     { label: "Phone", value: phone ?? "Not on file", testId: "details-parent-phone" },
   ];

@@ -44,3 +44,21 @@ export function sessionDraftStorage(): DraftStorage | null {
     return null;
   }
 }
+
+/** The sign-up "Your name" rule: 2–120 characters with at least one letter. */
+export const NAME_MAX_LENGTH = 120;
+export const NAME_HINT = "Parents see this on invoices and emails.";
+export const NAME_ERROR = "Enter your name so the academy knows who you are.";
+
+/** Trims and collapses inner spaces, the same cleanup the server applies. */
+export function cleanName(name: string): string {
+  return name.trim().replace(/\s+/g, " ");
+}
+
+export function nameRuleError(name: string): string | null {
+  const cleaned = cleanName(name);
+  if (cleaned.length < 2 || cleaned.length > NAME_MAX_LENGTH || !/\p{L}/u.test(cleaned)) {
+    return NAME_ERROR;
+  }
+  return null;
+}

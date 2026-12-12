@@ -204,9 +204,16 @@ def test_summary_tiles_and_presets(admin: TestClient) -> None:
     assert body["tiles"] == {"active": 1, "leaving": 0, "left": 1}
     assert body["counts_by_stage"]["active"] == 1
     assert len(body["counts_by_stage"]) == 8
-    assert [p["id"] for p in body["presets"]] == ["active", "leaving", "left", "overdue", "no_card"]
+    assert [p["id"] for p in body["presets"]] == [
+        "active",
+        "leaving",
+        "left",
+        "overdue",
+        "no_card",
+        "name_missing",
+    ]
     # The Overdue and No card chips carry counts (Lane A verify #4).
-    assert body["preset_counts"] == {"no_card": 1, "overdue": 1}
+    assert body["preset_counts"] == {"no_card": 1, "overdue": 1, "name_missing": 0}
 
 
 def test_money_seam_hides_every_amount(
@@ -225,7 +232,7 @@ def test_money_seam_hides_every_amount(
         assert overdue["families"] == []
         summary = client.get("/api/v2/admin/families/summary").json()
         assert "overdue" not in [p["id"] for p in summary["presets"]]
-        assert summary["preset_counts"] == {"no_card": 1}
+        assert summary["preset_counts"] == {"no_card": 1, "name_missing": 0}
 
 
 @pytest.mark.parametrize("roles", [("coach",), ("assistant_coach",), ("parent",), ("student",)])

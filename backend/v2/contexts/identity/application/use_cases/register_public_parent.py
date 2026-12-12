@@ -46,7 +46,6 @@ registration also counts as a confirmed email.
 from __future__ import annotations
 
 import logging
-import unicodedata
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -64,35 +63,11 @@ from backend.v2.contexts.identity.application.token_claims import (
 )
 from backend.v2.contexts.identity.domain.errors import InvalidToken, UserInactive
 from backend.v2.contexts.identity.domain.models import AcademyMembership, User
+from backend.v2.contexts.identity.domain.parent_name import real_parent_name
 from backend.v2.shared.events import DomainEvent, Outbox
 from backend.v2.shared.ids import new_ulid
 
 log = logging.getLogger(__name__)
-
-#: Upper bound for a client-forwarded name; longer input is truncated.
-MAX_DISPLAY_NAME_HINT = 120
-
-
-#: Unicode control (Cc) and format (Cf) characters: NUL, ESC, zero-width
-#: joiners, bidi overrides. None belong in a name a staff screen renders.
-_DROPPED_CATEGORIES = frozenset({"Cc", "Cf"})
-
-
-def clean_display_name_hint(value: object) -> str:
-    """A client-influenced name, cleaned and bounded; "" if unusable.
-
-    Used for the forwarded hint AND the token's ``name`` claim: a client can
-    set the latter with Firebase ``updateProfile``. Whitespace becomes single
-    spaces, control/format characters are dropped, length is capped.
-    """
-    if not isinstance(value, str):
-        return ""
-    visible = "".join(
-        " " if ch.isspace() else ch
-        for ch in value
-        if ch.isspace() or unicodedata.category(ch) not in _DROPPED_CATEGORIES
-    )
-    return " ".join(visible.split())[:MAX_DISPLAY_NAME_HINT].strip()
 
 
 class WelcomeEmailRequestedPayload(BaseModel):
@@ -150,10 +125,11 @@ class RegisterPublicParent:
         if not isinstance(uid, str) or not uid:
             raise InvalidToken("token missing uid")
 
-        token_name = clean_display_name_hint(token_claims.get("name"))
+        # The sign-up form sets the token ``name`` claim with updateProfile.
+        token_name = real_parent_name(token_claims.get("name"), email)
         is_apple = sign_in_provider(token_claims) == APPLE_SIGN_IN_PROVIDER
         # The forwarded hint exists only for Sign in with Apple.
-        hint = clean_display_name_hint(display_name_hint) if is_apple else ""
+        hint = real_parent_name(display_name_hint, email) if is_apple else ""
 
         # Tenant resolution. The route is the source of truth for the
         # resolved tenant; we only fall back to default_academy_id in
@@ -170,15 +146,11 @@ class RegisterPublicParent:
         if existing is not None and not existing.is_active:
             raise UserInactive(f"user {existing.user_id} disabled")
 
-        known = _known_name(existing)
-        if is_apple:
-            # Apple's name reaches us only via the client (the hint, or a
-            # ``name`` claim the client set with updateProfile), so it may
-            # fill a blank name but never overwrite a real one (staff-entered
-            # or captured earlier).
-            display_name = known or token_name or hint or email
-        else:
-            display_name = token_name or known or email
+        # A client-supplied name may fill a blank (or email-only) name but
+        # never overwrite a real one, staff-entered or captured earlier; the
+        # repository enforces the same rule on write.
+        known = real_parent_name(existing.display_name, existing.email) if existing else ""
+        display_name = known or token_name or hint or email
 
         user = await self._users.ensure_parent_user(
             email=email,
@@ -239,15 +211,3 @@ class RegisterPublicParent:
                 )
 
         return user
-
-
-def _known_name(existing: User | None) -> str:
-    """A real name the account already has; the email fallback does not count.
-
-    A returning Apple parent no longer receives their name from Apple, so
-    re-registering must not overwrite a name captured earlier with the email.
-    """
-    if existing is None:
-        return ""
-    name = (existing.display_name or "").strip()
-    return "" if name.lower() == str(existing.email).lower() else name

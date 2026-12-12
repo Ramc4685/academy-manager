@@ -63,7 +63,7 @@ describe("URL state round trip", () => {
   it("parses every owned key", () => {
     const parsed = parseFamilyIndexState(
       new URLSearchParams(
-        "q=ada&scope=leaving&stage=paused&stage=on_hold&class_id=s-1&card_on_file=false&overdue=true&sort=balance&order=asc",
+        "q=ada&scope=leaving&stage=paused&stage=on_hold&class_id=s-1&card_on_file=false&overdue=true&name_missing=true&sort=balance&order=asc",
       ),
     );
     expect(parsed).toEqual({
@@ -73,6 +73,7 @@ describe("URL state round trip", () => {
       classId: "s-1",
       cardOnFile: false,
       overdue: true,
+      nameMissing: true,
       sort: "balance",
       order: "asc",
     });
@@ -218,9 +219,12 @@ describe("links and labels", () => {
     expect(familyHref(family({ family_id: "a b" }))).toBe("/admin/families/a%20b");
   });
 
-  it("falls back from name to email to a neutral label", () => {
-    expect(familyDisplayName(family({ parent_name: " " }))).toBe("parent.one@example.test");
-    expect(familyDisplayName(family({ parent_name: null, email: null }))).toBe("Unnamed family");
+  it("says Name missing for a blank or email-only name", () => {
+    expect(familyDisplayName(family({ parent_name: " " }))).toBe("Name missing");
+    expect(familyDisplayName(family({ parent_name: null, email: null }))).toBe("Name missing");
+    expect(
+      familyDisplayName(family({ parent_name: "Parent.One@example.test" })),
+    ).toBe("Name missing");
   });
 });
 

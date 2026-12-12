@@ -26666,6 +26666,7 @@ export interface operations {
                 class_id?: string | null;
                 card_on_file?: boolean | null;
                 overdue?: boolean | null;
+                name_missing?: boolean | null;
                 sort?: "name" | "stage" | "balance" | "children";
                 order?: ("asc" | "desc") | null;
                 page?: number;

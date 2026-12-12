@@ -24,6 +24,8 @@ import {
   type FamilyContact,
 } from "@/lib/api/admin-family-contacts";
 import { lifecycleLabel, lifecycleVariant } from "@/lib/format/lifecycle-copy";
+import { ParentNameButton } from "@/components/admin/edit-parent-name";
+import { isParentNameMissing } from "@/lib/format/parent-name";
 
 import {
   CHANNEL_OPTIONS,
@@ -77,10 +79,20 @@ export function DetailsTab({
   parent: FamilyParent | null;
   kids: OverviewChild[];
 }) {
+  const storedName = family?.parent_name ?? parent?.name ?? null;
+  const nameMissing = isParentNameMissing(storedName, family?.email ?? parent?.email ?? null);
   return (
     <div className="space-y-4" data-testid="family-details">
       <Card p={20}>
-        <Overline>Primary parent</Overline>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Overline>Primary parent</Overline>
+          <ParentNameButton
+            userId={family?.family_id ?? parentId}
+            currentName={nameMissing ? "" : (storedName ?? "")}
+            label={nameMissing ? "Add name" : "Edit name"}
+            testId="details-edit-parent-name"
+          />
+        </div>
         <dl className="mt-2 grid gap-2 sm:grid-cols-[8rem_1fr]">
           {primaryContactRows(family, parent).map((row) => (
             <div key={row.label} className="contents">
@@ -92,7 +104,7 @@ export function DetailsTab({
           ))}
         </dl>
         <p className="mt-3 text-xs text-rally-muted">
-          Name, email and phone come from the parent&apos;s login account.
+          Email and phone come from the parent&apos;s login account; the email is not editable here.
         </p>
       </Card>
 

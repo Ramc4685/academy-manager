@@ -51,6 +51,7 @@ from backend.v2.contexts.identity.domain.models import (
     User,
     normalize_email,
 )
+from backend.v2.contexts.identity.domain.parent_name import real_parent_name
 from backend.v2.contexts.identity.infrastructure.firebase_admin_adapter import (
     get_firebase_admin_adapter,
 )
@@ -261,12 +262,16 @@ class MongoUserRepository:
                 if email_confirmed and not isinstance(existing.get("email_confirmed_at"), datetime)
                 else {}
             )
+            # Only fill a blank or email-only name: a real name (staff-entered
+            # or captured earlier) is never overwritten by a later sign-up.
+            stored_name = real_parent_name(existing.get("display_name"), existing.get("email"))
+            name_stamp: dict[str, object] = {} if stored_name else {"display_name": display_name}
             await self.collection.update_one(
                 {"_id": existing["_id"]},
                 {
                     "$set": {
                         **confirm_stamp,
-                        "display_name": display_name,
+                        **name_stamp,
                         "roles": sorted(roles),
                         "role": existing.get("role") or "parent",
                         "auth_provider": existing.get("auth_provider") or "firebase",
