@@ -75,6 +75,32 @@ class EnrollmentBillingTargetReader(Protocol):
     async def load(self, enrollment_id: str, period: str) -> EnrollmentBillingTarget | None: ...
 
 
+class KnownBillingTarget:
+    """A reader that already knows the answer (the row may not exist yet)."""
+
+    def __init__(self, target: EnrollmentBillingTarget) -> None:
+        self._target = target
+
+    async def load(self, enrollment_id: str, period: str) -> EnrollmentBillingTarget | None:
+        return self._target if enrollment_id == self._target.enrollment_id else None
+
+
+async def live_period_invoices(
+    ledger: LedgerRepository, enrollment_id: str, period: str
+) -> list[LedgerInvoice]:
+    """EVERY live invoice for the enrollment-month, newest first."""
+    lister = getattr(ledger, "list_invoices_for_enrollment_period", None)
+    if lister is not None:
+        found: list[LedgerInvoice] = await lister(
+            enrollment_id, period, statuses=_LIVE_INVOICE_STATUSES
+        )
+        return found
+    newest = await ledger.get_invoice_for_enrollment_period(
+        enrollment_id, period, statuses=_LIVE_INVOICE_STATUSES
+    )
+    return [newest] if newest is not None else []
+
+
 class BillEnrollmentPeriodCommand(BaseModel):
     model_config = {"frozen": True}
 
@@ -116,14 +142,7 @@ class BillEnrollmentPeriod:
         # the month unbilled for good (G1/G3).
         # EVERY live invoice for the month, not just the newest: a gear invoice
         # or a blank draft added after the month's tuition must not hide it.
-        lister = getattr(self._ledger, "list_invoices_for_enrollment_period", None)
-        if lister is not None:
-            live = await lister(cmd.enrollment_id, cmd.period, statuses=_LIVE_INVOICE_STATUSES)
-        else:
-            newest = await self._ledger.get_invoice_for_enrollment_period(
-                cmd.enrollment_id, cmd.period, statuses=_LIVE_INVOICE_STATUSES
-            )
-            live = [newest] if newest is not None else []
+        live = await live_period_invoices(self._ledger, cmd.enrollment_id, cmd.period)
         blank_draft: LedgerInvoice | None = None
         for existing in live:
             existing_lines = await self._ledger.get_lines_for_invoice(existing.invoice_id)

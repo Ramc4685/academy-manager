@@ -210,6 +210,24 @@ class PaidPeriodResolver(Protocol):
     async def paid_period_for_payment(self, payment_id: str) -> str | None: ...
 
 
+class RegistrationCheckoutLedger(Protocol):
+    """Puts the first month a registration paid at checkout into the ledger
+    (invoice, payment, allocation) once the enrollment exists. Idempotent by
+    payment id and never raises: a miss is logged as
+    ``registration_checkout_ledger_failed`` (or skipped with its reason) and
+    found by ``scripts/prod/repair_registration_checkout_payments.py``."""
+
+    async def record_first_month(
+        self,
+        *,
+        payment_ids: list[str],
+        enrollment_id: str,
+        student_id: str,
+        parent_id: str,
+        actor_id: str,
+    ) -> None: ...
+
+
 class UnsignedWaiver(BaseModel):
     model_config = {"frozen": True}
 
@@ -337,6 +355,7 @@ class AdminRegistrationReview:
         self._seat_broker = seat_broker
         self._placement: EnrollmentLevelPlacement | None = None
         self._first_month_billing: EnrollmentFirstMonthBilling | None = None
+        self._checkout_ledger: RegistrationCheckoutLedger | None = None
         self._now = clock
 
     def set_seat_broker(self, seat_broker: SeatBroker) -> None:
@@ -348,6 +367,10 @@ class AdminRegistrationReview:
         started: checkout owns the first month (see
         ``in_new_enrollment_scope``)."""
         self._first_month_billing = billing
+
+    def set_checkout_ledger(self, ledger: RegistrationCheckoutLedger) -> None:
+        """Attached from ``main.py`` like ``set_seat_broker``."""
+        self._checkout_ledger = ledger
 
     def set_level_placement(self, placement: EnrollmentLevelPlacement) -> None:
         """D-10, attached from ``main.py`` like ``set_seat_broker``."""
@@ -579,6 +602,16 @@ class AdminRegistrationReview:
                 }
             )
             await self._complete_review(decided, app)
+            if app.payment_id and self._checkout_ledger is not None:
+                # After the approval is durable: the month is already skipped
+                # by the stamp above, this only makes the money visible.
+                await self._checkout_ledger.record_first_month(
+                    payment_ids=[app.payment_id, *app.superseded_payment_ids],
+                    enrollment_id=enrollment.enrollment_id,
+                    student_id=student_id,
+                    parent_id=app.parent_user_id,
+                    actor_id=command.actor_id,
+                )
             await bill_new_enrollment_quietly(self._first_month_billing, enrollment.enrollment_id)
             await self._place_on_level(student_id, command)
             try:
