@@ -367,3 +367,6 @@ def test_fresh_reads_the_zero_ttl_index(admin: TestClient, services: FakeService
     assert admin.get("/api/v2/admin/families?fresh=true").status_code == 200
     assert admin.get("/api/v2/admin/families/summary?fresh=true").status_code == 200
     assert (services.index.calls, services.fresh.calls) == (["acad", "acad"], ["acad", "acad"])
+    # A name edit on the record page re-reads the record itself fresh.
+    assert admin.get("/api/v2/admin/families/u-alpha/record?fresh=true").status_code == 200
+    assert services.fresh.calls == ["acad", "acad", "acad"]

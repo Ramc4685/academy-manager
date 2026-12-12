@@ -617,7 +617,7 @@ export interface FamilyRecordView {
 
 export function fetchFamilyRecord(familyId: string): Promise<FamilyRecordView> {
   return apiFetch<FamilyRecordView>(
-    `/admin/families/${encodeURIComponent(familyId)}/record`,
+    withFresh(`/admin/families/${encodeURIComponent(familyId)}/record`, ""),
     { method: "GET" },
   );
 }

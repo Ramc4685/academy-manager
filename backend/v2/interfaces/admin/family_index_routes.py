@@ -150,13 +150,14 @@ async def family_record(
     family_id: str,
     claims: AuthClaims = Depends(require_staff_tier("front_desk")),
     services: AdminFamilyIndexServices = Depends(get_admin_family_index),
+    fresh: bool = Query(default=False, description="Skip the 60s cache (after a write)."),
 ) -> AdminFamilyRecordView:
     """One family's index row: stage, children, contact, money (gated).
 
     404 when the id is not a family of this academy: the index is built from
     the caller's own tenant, so another academy's family is never found.
     """
-    index = await _index(services, claims)
+    index = await _index(services, claims, fresh=fresh)
     record = find_family_record(index, family_id)
     if record is None:
         raise HTTPException(status_code=404, detail="family not found")

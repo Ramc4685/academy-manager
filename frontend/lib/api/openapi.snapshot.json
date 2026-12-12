@@ -46518,6 +46518,18 @@
               "title": "Family Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Skip the 60s cache (after a write).",
+            "in": "query",
+            "name": "fresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Skip the 60s cache (after a write).",
+              "title": "Fresh",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
