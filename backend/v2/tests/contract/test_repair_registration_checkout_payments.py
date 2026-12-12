@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -183,3 +184,77 @@ async def test_two_paid_checkouts_for_one_month_go_to_a_person(real_db, acad, tm
 
     assert {r["action"] for r in rows} == {"review"}
     assert all("same month also paid" in r["reasons"] for r in rows)
+
+
+async def _started(db: Any, enrollment_id: str, session_id: str, **fields: Any) -> None:
+    """An approved registration as production keeps it: no application row,
+    the paid month in skip_periods, created in that month."""
+    await db["enrollments"].insert_one(
+        {
+            "academy_id": ACAD,
+            "enrollment_id": enrollment_id,
+            "student_id": f"kid-{enrollment_id}",
+            "parent_id": PARENT,
+            "session_id": session_id,
+            "status": "active",
+            "billing_type": "monthly",
+            "skip_periods": ["2026-12"],
+            "created_at": PAID_AT,
+            **fields,
+        }
+    )
+
+
+async def _paid_for_class(db: Any, payment_id: str, session_id: str) -> None:
+    for collection in ("payments", "ledger_payments"):
+        await db[collection].update_many(
+            {"payment_id": payment_id}, {"$set": {"session_id": session_id}}
+        )
+
+
+async def test_with_no_application_row_each_sibling_maps_to_the_class_paid_for(
+    real_db, acad, tmp_path
+) -> None:
+    await _checkout(real_db, payment_id="pay-a", pi="pi_a", cents=7_000)
+    await _checkout(real_db, payment_id="pay-b", pi="pi_b", cents=6_000)
+    await _paid_for_class(real_db, "pay-b", "sess-2")
+    await _started(real_db, "enr-a", "sess-1")
+    await _started(real_db, "enr-b", "sess-2")
+    # A pause in the paid month on an older enrollment is not a start month.
+    await _started(real_db, "enr-old", "sess-1", created_at=datetime(2026, 10, 1, tzinfo=UTC))
+
+    await repair.run(real_db, _args(tmp_path, apply=True, ids=("pay-a", "pay-b")))
+
+    for enrollment_id, cents in (("enr-a", 7_000), ("enr-b", 6_000)):
+        invoice = await real_db["invoices"].find_one({"enrollment_id": enrollment_id})
+        assert (invoice["status"], invoice["total_cents"], invoice["balance_due_cents"]) == (
+            "paid",
+            cents,
+            0,
+        )
+    assert await real_db["invoices"].count_documents({"enrollment_id": "enr-old"}) == 0
+
+
+async def test_a_child_moved_after_checkout_maps_to_the_one_start_month_enrollment(
+    real_db, acad, tmp_path
+) -> None:
+    await _checkout(real_db, payment_id="pay-m", pi="pi_m", cents=7_000)
+    await _started(real_db, "enr-moved", "sess-3")
+
+    (row,) = await repair.run(real_db, _args(tmp_path, apply=False))
+
+    assert (row["action"], row["enrollment_id"]) == ("apply", "enr-moved")
+    assert "class changed after checkout" in row["found_via"]
+
+
+async def test_two_start_month_enrollments_in_other_classes_go_to_review(
+    real_db, acad, tmp_path
+) -> None:
+    await _checkout(real_db, payment_id="pay-m", pi="pi_m", cents=7_000)
+    await _started(real_db, "enr-x", "sess-3")
+    await _started(real_db, "enr-y", "sess-4")
+
+    (row,) = await repair.run(real_db, _args(tmp_path, apply=False))
+
+    assert row["action"] == "review"
+    assert "several enrollments" in row["reasons"]
