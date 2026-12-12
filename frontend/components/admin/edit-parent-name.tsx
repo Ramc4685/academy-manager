@@ -10,6 +10,7 @@ import { markFamilyWrite } from "@/lib/api/admin-families";
 import { queryKeys } from "@/lib/query/keys";
 import { EDIT_NAME_REASON } from "@/lib/format/parent-name";
 import { NAME_MAX_LENGTH, cleanName } from "@/lib/auth/register-form";
+import { useIsAdminPersona } from "@/components/admin/owner-context";
 
 const inputClass =
   "w-full rounded-md border border-rally-line bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-rally-cobalt-600/30";
@@ -140,6 +141,8 @@ export function ParentNameButton({
 }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  // The save is an admin-persona route; front desk and billing would only get a 404.
+  if (!useIsAdminPersona()) return null;
   return (
     <>
       <button

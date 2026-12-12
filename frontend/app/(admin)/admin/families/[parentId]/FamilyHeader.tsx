@@ -7,7 +7,6 @@ import type { AdminFamilyBillingView } from "@/lib/api/admin-families";
 import { formatCents, formatInstantDay } from "@/lib/money";
 
 import { describeCardDeclineCode } from "@/lib/people-status";
-import { ParentNameButton } from "@/components/admin/edit-parent-name";
 import { NAME_MISSING, isParentNameMissing } from "@/lib/format/parent-name";
 import { notBilledSuffix } from "@/components/admin/not-billed";
 
@@ -61,14 +60,6 @@ export function FamilyHeader({
             >
               {nameMissing ? NAME_MISSING : parent.name}
             </h1>
-            {nameMissing && (
-              <ParentNameButton
-                userId={parent.parent_id}
-                currentName=""
-                label="Add name"
-                testId="family-header-add-name"
-              />
-            )}
           </div>
           <p className="text-sm text-rally-muted">
             {studentCount} {studentCount === 1 ? "student" : "students"}

@@ -399,7 +399,7 @@ class MongoReferralSources(TenantScopedRepository):
 
     async def display_names(self, parent_ids: set[str]) -> dict[str, str]:
         found = await self._users.resolve_parent_aliases(sorted(parent_ids))
-        return {raw: str(alias.display_name or "") for raw, alias in found.items()}
+        return {raw: str(alias.display_name or alias.email or "") for raw, alias in found.items()}
 
 
 def _refunded_in_full(invoice: Mapping[str, Any]) -> bool:

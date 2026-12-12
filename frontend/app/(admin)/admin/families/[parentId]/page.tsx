@@ -135,7 +135,7 @@ export default function FamilyRecordPage() {
           >
             {title}
           </h1>
-          {nameMissing && (
+          {nameMissing && family?.has_account && (
             <ParentNameButton
               userId={canonicalId ?? parentId}
               currentName=""

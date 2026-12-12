@@ -47,7 +47,7 @@ export function sessionDraftStorage(): DraftStorage | null {
 
 /** The sign-up "Your name" rule: 2–120 characters with at least one letter. */
 export const NAME_MAX_LENGTH = 120;
-export const NAME_HINT = "Parents see this on invoices and emails.";
+export const NAME_HINT = "Shown on your invoices and academy emails.";
 export const NAME_ERROR = "Enter your name so the academy knows who you are.";
 
 /** Trims and collapses inner spaces, the same cleanup the server applies. */

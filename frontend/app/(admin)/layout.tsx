@@ -128,7 +128,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <TenantProvider>
-      <OwnerProvider isOwner={auth.isOwner}>
+      <OwnerProvider isOwner={auth.isOwner} isAdmin={auth.user?.roles.includes("admin") ?? false}>
       <AcademyZoneProvider timezone={academyQuery.data?.timezone}>
     <ToastProvider>
       <TenantChangeInvalidator />

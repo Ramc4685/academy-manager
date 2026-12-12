@@ -1750,3 +1750,22 @@ async def test_sign_up_fills_a_blank_or_email_only_name(real_db, stored_name: st
 
     stored = await real_db["users"].find_one({"user_id": "roster-parent-7"})
     assert stored["display_name"] == "Priya Raman"
+
+
+@pytest.mark.asyncio
+async def test_sign_up_fills_a_name_the_doc_never_had(real_db) -> None:
+    # The compare-and-set filter must still match a doc with no display_name key.
+    await _seed_named_parent(real_db, "")
+    await real_db["users"].update_one(
+        {"user_id": "roster-parent-7"}, {"$unset": {"display_name": ""}}
+    )
+    repo = MongoUserRepository(real_db, default_academy_id="academy-b")
+
+    user = await repo.ensure_parent_user(
+        email="seven@example.com",
+        display_name="Priya Raman",
+        firebase_uid="fb-seven",
+        academy_id="academy-b",
+    )
+
+    assert user.display_name == "Priya Raman"

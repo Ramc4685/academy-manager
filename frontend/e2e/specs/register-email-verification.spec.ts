@@ -173,7 +173,7 @@ test("register asks for a real name before creating the account", async ({ page 
   await page.goto("/register");
   await expect(page.getByTestId("register-submit")).toBeEnabled();
   await expect(page.getByTestId("register-name-hint")).toHaveText(
-    "Parents see this on invoices and emails.",
+    "Shown on your invoices and academy emails.",
   );
   await page.getByTestId("register-name").fill("1");
   await page.getByTestId("register-email").fill("parent@example.com");

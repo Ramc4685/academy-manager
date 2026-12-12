@@ -68,7 +68,7 @@ export function peopleSearchGroups({
 
   const familyHits: PeopleSearchHit[] = families.slice(0, PEOPLE_SEARCH_LIMIT).map((family) => ({
     key: family.parent_id,
-    name: family.parent_name,
+    name: family.parent_name || family.parent_email || "",
     detail: family.parent_email,
     href: `/admin/families/${encodeURIComponent(family.parent_id)}`,
   }));

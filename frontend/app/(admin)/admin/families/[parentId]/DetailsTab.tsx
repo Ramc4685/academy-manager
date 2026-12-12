@@ -86,12 +86,14 @@ export function DetailsTab({
       <Card p={20}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Overline>Primary parent</Overline>
-          <ParentNameButton
-            userId={family?.family_id ?? parentId}
-            currentName={nameMissing ? "" : (storedName ?? "")}
-            label={nameMissing ? "Add name" : "Edit name"}
-            testId="details-edit-parent-name"
-          />
+          {family?.has_account && (
+            <ParentNameButton
+              userId={family.family_id}
+              currentName={nameMissing ? "" : (storedName ?? "")}
+              label={nameMissing ? "Add name" : "Edit name"}
+              testId="details-edit-parent-name"
+            />
+          )}
         </div>
         <dl className="mt-2 grid gap-2 sm:grid-cols-[8rem_1fr]">
           {primaryContactRows(family, parent).map((row) => (

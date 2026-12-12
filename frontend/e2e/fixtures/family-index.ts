@@ -77,7 +77,7 @@ export interface FamilyIndexStubOptions {
   moneyView?: "amounts" | "flag" | "none";
   tiles?: { active: number; leaving: number; left: number };
   /** The Overdue / No card chip counts; `overdue` is dropped when money is hidden. */
-  presetCounts?: { overdue?: number; no_card?: number };
+  presetCounts?: { overdue?: number; no_card?: number; name_missing?: number };
   warnings?: string[];
   onList?: (request: Request) => void;
 }
