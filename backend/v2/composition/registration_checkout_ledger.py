@@ -12,6 +12,7 @@ from typing import Any
 
 from backend.v2.contexts.billing.application.use_cases.add_invoice_line import AddInvoiceLine
 from backend.v2.contexts.billing.application.use_cases.record_registration_checkout import (
+    UNPAID_SKIPS,
     RecordRegistrationCheckoutCommand,
     RecordRegistrationCheckoutPayment,
 )
@@ -61,9 +62,12 @@ class LedgerRegistrationCheckout:
         parent_id: str,
         actor_id: str,
     ) -> None:
-        """Try each of the registration's checkout payments (newest first);
-        the first one that paid owns the month. Never raises: the enrollment
-        is committed, and the integrity check lists any miss."""
+        """Try the registration's checkout payments newest first, moving to an
+        older attempt only while the newer one never took money: a skip for
+        any other reason means the newest attempt paid and needs a person, and
+        an older (to be refunded) charge must not stand in for it. Never
+        raises: the enrollment is committed, and the repair script lists any
+        miss."""
         for payment_id in dict.fromkeys(pid for pid in payment_ids if pid):
             try:
                 result = await self._record.execute(
@@ -81,13 +85,15 @@ class LedgerRegistrationCheckout:
                     extra={"payment_id": payment_id, "enrollment_id": enrollment_id},
                 )
                 return
-            if result.outcome != "skipped":
-                log.info(
-                    "registration_checkout_ledger_%s payment=%s invoice=%s period=%s",
+            if result.outcome != "skipped" or result.reason not in UNPAID_SKIPS:
+                # A paid attempt that could not be recorded needs a person.
+                (log.warning if result.outcome == "skipped" else log.info)(
+                    "registration_checkout_ledger_%s payment=%s invoice=%s period=%s reason=%s",
                     result.outcome,
                     payment_id,
                     result.invoice_id,
                     result.period,
+                    result.reason,
                 )
                 return
             log.info(

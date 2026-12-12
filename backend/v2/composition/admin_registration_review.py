@@ -213,8 +213,9 @@ class PaidPeriodResolver(Protocol):
 class RegistrationCheckoutLedger(Protocol):
     """Puts the first month a registration paid at checkout into the ledger
     (invoice, payment, allocation) once the enrollment exists. Idempotent by
-    payment id and never raises: a miss is listed by the billing integrity
-    check and repaired with ``scripts/prod/repair_registration_checkout_payments.py``."""
+    payment id and never raises: a miss is logged as
+    ``registration_checkout_ledger_failed`` (or skipped with its reason) and
+    found by ``scripts/prod/repair_registration_checkout_payments.py``."""
 
     async def record_first_month(
         self,

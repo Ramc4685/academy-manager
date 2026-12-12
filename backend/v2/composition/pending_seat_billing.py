@@ -29,7 +29,7 @@ from backend.v2.contexts.billing.application.use_cases.add_invoice_line import A
 from backend.v2.contexts.billing.application.use_cases.bill_enrollment_period import (
     BillEnrollmentPeriod,
     BillEnrollmentPeriodCommand,
-    EnrollmentBillingTarget,
+    KnownBillingTarget,
 )
 from backend.v2.contexts.billing.domain.checkout_hold import (
     active_checkout_hold,
@@ -90,16 +90,6 @@ _LIVE_STATUSES = {"draft", "open", "partially_paid", "paid"}
 
 #: Attempt / payment statuses meaning money may still arrive (bank debits).
 _IN_FLIGHT = frozenset({"processing", "pending", "requires_action"})
-
-
-class _OneTarget:
-    """A reader that already knows the answer (the row does not exist yet)."""
-
-    def __init__(self, target: EnrollmentBillingTarget) -> None:
-        self._target = target
-
-    async def load(self, enrollment_id: str, period: str) -> EnrollmentBillingTarget | None:
-        return self._target if enrollment_id == self._target.enrollment_id else None
 
 
 class PendingSeatInvoicer:
@@ -188,7 +178,7 @@ class PendingSeatInvoicer:
             return IssuedFirstMonth(invoice_id=None, amount_cents=0, period=period)
         created = await BillEnrollmentPeriod(
             ledger=self._ledger,
-            enrollments=_OneTarget(target),
+            enrollments=KnownBillingTarget(target),
             add_line=self._add_line,
             settings=self._settings,
         ).execute(
@@ -325,7 +315,7 @@ class PendingSeatActivationBilling:
         *,
         db: Any,
         invoicer: PendingSeatInvoicer,
-        checkout_ledger: LedgerRegistrationCheckout | None = None,
+        checkout_ledger: LedgerRegistrationCheckout,
     ) -> None:
         self._db = db
         self._invoicer = invoicer
@@ -337,14 +327,13 @@ class PendingSeatActivationBilling:
             # Paid at checkout: same marker registration approval writes, so
             # no monthly run or "Bill this month" charges that month again.
             await self._enrollments.add_skip_period(hold.enrollment_id, hold.period)
-            if self._checkout_ledger is not None:
-                await self._checkout_ledger.record_first_month(
-                    payment_ids=[hold.checkout_payment_id],
-                    enrollment_id=hold.enrollment_id,
-                    student_id=hold.student_id,
-                    parent_id=hold.parent_id,
-                    actor_id="system",
-                )
+            await self._checkout_ledger.record_first_month(
+                payment_ids=[hold.checkout_payment_id],
+                enrollment_id=hold.enrollment_id,
+                student_id=hold.student_id,
+                parent_id=hold.parent_id,
+                actor_id="system",
+            )
         current = await self._invoicer.period_now(hold.session_id)
         if not hold.period or current == hold.period:
             return

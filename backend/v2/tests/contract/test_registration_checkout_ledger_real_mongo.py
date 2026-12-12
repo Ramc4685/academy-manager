@@ -18,7 +18,6 @@ from typing import Any
 
 import pytest
 
-from backend.v2.composition.pending_seat_billing import _OneTarget
 from backend.v2.composition.registration_checkout_ledger import (
     compose_record_registration_checkout,
 )
@@ -26,6 +25,7 @@ from backend.v2.contexts.billing.application.use_cases.bill_enrollment_period im
     BillEnrollmentPeriod,
     BillEnrollmentPeriodCommand,
     EnrollmentBillingTarget,
+    KnownBillingTarget,
 )
 from backend.v2.contexts.billing.application.use_cases.handle_webhook_event import (
     HandleWebhookEvent,
@@ -183,7 +183,7 @@ async def test_replay_converges_on_the_same_rows(real_db, acad) -> None:
     assert (await _invoice_for(real_db, "enr-a"))["status"] == "paid"
 
 
-async def test_a_checkout_only_in_the_old_payments_collection_gets_a_ledger_row(
+async def test_a_checkout_only_in_the_old_payments_collection_is_left_for_a_person(
     real_db, acad
 ) -> None:
     await _snapshot(real_db, "snap-old", cents=7_000, period="2026-09")
@@ -204,10 +204,10 @@ async def test_a_checkout_only_in_the_old_payments_collection_gets_a_ledger_row(
 
     result = await compose_record_registration_checkout(real_db).execute(_cmd("pay-sept", "enr-s"))
 
-    assert result.outcome == "recorded"
-    assert result.ledger_payment_id == "ledger-pay-reg:pay-sept"
-    invoice = await _invoice_for(real_db, "enr-s")
-    assert (invoice["period"], invoice["status"]) == ("2026-09", "paid")
+    # A second payment row would be invisible to refunds; the repair script lists it.
+    assert (result.outcome, result.reason) == ("skipped", "payment_not_in_ledger")
+    assert await real_db["invoices"].count_documents({}) == 0
+    assert await real_db["ledger_payments"].count_documents({}) == 0
 
 
 async def test_a_refunded_checkout_is_left_for_a_person(real_db, acad) -> None:
@@ -269,7 +269,7 @@ async def test_an_existing_tuition_invoice_for_the_month_is_paid_not_duplicated(
     # Someone billed the month by hand before the checkout was recorded.
     await BillEnrollmentPeriod(
         ledger=MongoBillingLedgerRepository(real_db),
-        enrollments=_OneTarget(
+        enrollments=KnownBillingTarget(
             EnrollmentBillingTarget(
                 enrollment_id="enr-a",
                 academy_id=ACAD,
@@ -326,3 +326,125 @@ async def test_a_refund_after_recording_reaches_the_paid_invoice(real_db, acad) 
     assert invoice["refunded_cents"] == 7_000
     refunded = [e for e in outbox.events if e.name == "Billing.PaymentRefunded"]
     assert len(refunded) == 1
+
+
+async def test_a_partly_refunded_checkout_is_left_for_a_person(real_db, acad) -> None:
+    await _checkout(real_db, payment_id="pay-p", pi="pi_p", cents=7_000, refunded=2_000)
+
+    result = await compose_record_registration_checkout(real_db).execute(_cmd("pay-p", "enr-p"))
+
+    assert (result.outcome, result.reason) == ("skipped", "payment_partly_refunded")
+    assert await real_db["invoices"].count_documents({}) == 0
+
+
+async def test_a_month_already_billed_at_another_figure_is_left_alone(real_db, acad) -> None:
+    await _checkout(real_db, payment_id="pay-70", pi="pi_70", cents=7_000)
+    record = compose_record_registration_checkout(real_db)
+    await BillEnrollmentPeriod(
+        ledger=MongoBillingLedgerRepository(real_db),
+        enrollments=KnownBillingTarget(
+            EnrollmentBillingTarget(
+                enrollment_id="enr-a",
+                academy_id=ACAD,
+                student_id="kid-enr-a",
+                parent_id=PARENT,
+                monthly_price_cents=15_000,
+            )
+        ),
+        add_line=record._add_line,
+    ).execute(BillEnrollmentPeriodCommand(enrollment_id="enr-a", period="2026-12"))
+
+    result = await record.execute(_cmd("pay-70", "enr-a"))
+
+    # Paying $70 toward $150 would leave a family that paid owing $80.
+    assert (result.outcome, result.reason) == ("skipped", "month_already_invoiced")
+    invoice = await _invoice_for(real_db, "enr-a")
+    assert (invoice["status"], invoice["balance_due_cents"]) == ("draft", 15_000)
+    assert await real_db["payment_allocations"].count_documents({}) == 0
+
+
+async def test_a_failed_allocation_leaves_only_a_draft_and_a_retry_finishes(
+    real_db, acad, monkeypatch
+) -> None:
+    await _checkout(real_db, payment_id="pay-70", pi="pi_70", cents=7_000)
+    record = compose_record_registration_checkout(real_db)
+
+    async def boom(**_: object) -> None:
+        raise RuntimeError("deploy restart mid-allocation")
+
+    monkeypatch.setattr(record._ledger, "allocate_payment", boom)
+    with pytest.raises(RuntimeError):
+        await record.execute(_cmd("pay-70", "enr-a"))
+    # A draft is never emailed and never charged by autopay.
+    assert (await _invoice_for(real_db, "enr-a"))["status"] == "draft"
+    monkeypatch.undo()
+
+    retried = await record.execute(_cmd("pay-70", "enr-a"))
+
+    assert retried.outcome == "recorded"
+    invoice = await _invoice_for(real_db, "enr-a")
+    assert (invoice["status"], invoice["balance_due_cents"]) == ("paid", 0)
+    assert invoice["finalized_at"] is not None
+
+
+async def test_arming_again_after_recording_mints_no_money(real_db, acad) -> None:
+    await _checkout(real_db, payment_id="pay-70", pi="pi_70", cents=7_000)
+    await compose_record_registration_checkout(real_db).execute(_cmd("pay-70", "enr-a"))
+
+    again = await MongoBillingLedgerRepository(real_db).arm_legacy_checkout_payment(
+        "pay-70", paid_at=PAID_AT, now=PAID_AT
+    )
+
+    assert again is not None and again.unapplied_amount_cents == 0
+
+
+async def test_a_paid_waitlisted_registration_records_its_month_on_activation(
+    real_db, acad
+) -> None:
+    from datetime import timedelta
+
+    from backend.v2.composition.pending_seat_billing import PendingSeatActivationBilling
+    from backend.v2.composition.registration_checkout_ledger import LedgerRegistrationCheckout
+    from backend.v2.contexts.enrollment.domain.pending_seat import PendingSeat
+
+    await _checkout(real_db, payment_id="pay-70", pi="pi_70", cents=7_000)
+    await real_db["enrollments"].insert_one(
+        {
+            "academy_id": ACAD,
+            "enrollment_id": "enr-w",
+            "student_id": "kid-w",
+            "session_id": "sess-1",
+            "status": "active",
+        }
+    )
+
+    class _SameMonth:
+        async def period_now(self, session_id: str) -> str:
+            return "2026-12"
+
+    billing = PendingSeatActivationBilling(
+        db=real_db,
+        invoicer=_SameMonth(),  # type: ignore[arg-type]
+        checkout_ledger=LedgerRegistrationCheckout(compose_record_registration_checkout(real_db)),
+    )
+    await billing.after_activation(
+        PendingSeat(
+            hold_id="hold-1",
+            academy_id=ACAD,
+            session_id="sess-1",
+            student_id="kid-w",
+            parent_id=PARENT,
+            source="waitlist_offer",
+            enrollment_id="enr-w",
+            period="2026-12",
+            checkout_payment_id="pay-70",
+            status="activated",
+            expires_at=PAID_AT + timedelta(days=1),
+            created_at=PAID_AT,
+        )
+    )
+
+    invoice = await _invoice_for(real_db, "enr-w")
+    assert (invoice["status"], invoice["total_cents"]) == ("paid", 7_000)
+    enrollment = await real_db["enrollments"].find_one({"enrollment_id": "enr-w"})
+    assert enrollment["skip_periods"] == ["2026-12"]

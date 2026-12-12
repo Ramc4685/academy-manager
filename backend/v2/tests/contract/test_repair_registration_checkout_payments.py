@@ -58,8 +58,10 @@ async def _approved(db: Any, payment_id: str, enrollment_id: str, **enrollment: 
     )
 
 
-def _args(tmp_path: Path, *, apply: bool) -> argparse.Namespace:
-    return argparse.Namespace(academy_id=ACAD, out=str(tmp_path / "rows.csv"), apply=apply)
+def _args(tmp_path: Path, *, apply: bool, ids: tuple[str, ...] = ()) -> argparse.Namespace:
+    return argparse.Namespace(
+        academy_id=ACAD, out=str(tmp_path / "rows.csv"), apply=apply, payment_id=list(ids)
+    )
 
 
 async def test_clean_rows_are_recorded_and_flagged_rows_left_alone(real_db, acad, tmp_path) -> None:
@@ -100,7 +102,8 @@ async def test_clean_rows_are_recorded_and_flagged_rows_left_alone(real_db, acad
     assert await real_db["payment_allocations"].count_documents({}) == 0
     assert (tmp_path / "rows.csv").read_text().count("\n") == 6
 
-    await repair.run(real_db, _args(tmp_path, apply=True))
+    # Only what the owner reviewed and named is written.
+    await repair.run(real_db, _args(tmp_path, apply=True, ids=("pay-70", "pay-60", "pay-s")))
 
     for enrollment_id in ("enr-a", "enr-b"):
         invoice = await real_db["invoices"].find_one({"enrollment_id": enrollment_id})
@@ -113,7 +116,7 @@ async def test_clean_rows_are_recorded_and_flagged_rows_left_alone(real_db, acad
     )
     assert audit["actor_id"] == repair.ACTOR_ID
 
-    again = await repair.run(real_db, _args(tmp_path, apply=True))
+    again = await repair.run(real_db, _args(tmp_path, apply=True, ids=("pay-70", "pay-60")))
     assert {r["payment_id"] for r in again} == {"pay-s", "pay-c", "pay-w"}
     assert await real_db["payment_allocations"].count_documents({}) == 2
 
@@ -125,8 +128,58 @@ async def test_an_amount_that_differs_from_the_snapshot_is_flagged(real_db, acad
         {"snapshot_id": "snap-pay-70"}, {"$set": {"final_amount_cents": 6_500}}
     )
 
-    (row,) = await repair.run(real_db, _args(tmp_path, apply=True))
+    (row,) = await repair.run(real_db, _args(tmp_path, apply=True, ids=("pay-70",)))
 
     assert row["action"] == "review"
     assert "snapshot says 6500" in row["reasons"]
     assert await real_db["invoices"].count_documents({}) == 0
+
+
+async def test_a_clean_row_nobody_named_is_not_written(real_db, acad, tmp_path) -> None:
+    await _checkout(real_db, payment_id="pay-70", pi="pi_70", cents=7_000)
+    await _approved(real_db, "pay-70", "enr-a")
+
+    (row,) = await repair.run(real_db, _args(tmp_path, apply=True, ids=("pay-other",)))
+
+    assert row["action"] == "apply"
+    assert await real_db["invoices"].count_documents({}) == 0
+
+
+async def test_an_owner_draft_keyed_only_by_the_student_is_seen(real_db, acad, tmp_path) -> None:
+    await _checkout(real_db, payment_id="pay-70", pi="pi_70", cents=7_000)
+    await _approved(real_db, "pay-70", "enr-a")
+    await real_db["invoices"].insert_one(
+        {
+            "academy_id": ACAD,
+            "invoice_id": "inv-family-page",
+            "student_id": "kid-enr-a",
+            "enrollment_id": None,
+            "parent_id": PARENT,
+            "period": "2026-12",
+            "status": "draft",
+            "total_cents": 7_000,
+            "balance_due_cents": 7_000,
+            "currency": "usd",
+            "created_at": PAID_AT,
+            "updated_at": PAID_AT,
+        }
+    )
+
+    (row,) = await repair.run(real_db, _args(tmp_path, apply=False))
+
+    assert row["action"] == "review"
+    assert "inv-family-page" in row["existing_invoices"]
+
+
+async def test_two_paid_checkouts_for_one_month_go_to_a_person(real_db, acad, tmp_path) -> None:
+    await _checkout(real_db, payment_id="pay-1", pi="pi_1", cents=7_000)
+    await _checkout(real_db, payment_id="pay-2", pi="pi_2", cents=7_000)
+    await _approved(real_db, "pay-1", "enr-a")
+    await real_db["onboarding_applications"].update_one(
+        {"application_id": "app-pay-1"}, {"$set": {"superseded_payment_ids": ["pay-2"]}}
+    )
+
+    rows = await repair.run(real_db, _args(tmp_path, apply=False))
+
+    assert {r["action"] for r in rows} == {"review"}
+    assert all("same month also paid" in r["reasons"] for r in rows)

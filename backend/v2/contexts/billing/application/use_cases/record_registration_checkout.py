@@ -1,25 +1,26 @@
 """Put a registration checkout's first month into the ledger (2026-12-12).
 
-Online registration charges the first month through a Stripe Checkout Session
-that only writes the legacy ``payments`` row. Approval then stamps the paid
-month into ``enrollments.skip_periods`` so no run bills it again (#506), so the
-money never reached the ledger: the family billing page showed $0 paid, no
-invoice and no last payment for families Stripe had charged.
+Online registration charges the first month through a Stripe Checkout Session.
+Since the Phase 5 freeze the payment row lands in ``ledger_payments`` as
+``payment_origin: legacy_payment`` with nothing allocatable, and approval
+stamps the paid month into ``enrollments.skip_periods`` so no run bills it
+again (#506). So the money never reached an invoice: the family billing page
+showed $0 paid, no invoice and no last payment for families Stripe had charged.
 
 This runs the moment the enrollment exists (registration approval, or a
-paid-then-waitlisted registration whose offer was confirmed). It writes the
-same three rows the invoice pay-link path writes: a first-month tuition
-invoice for the enrollment and the snapshot's period, a succeeded ledger
-payment carrying the checkout's PaymentIntent, and the allocation between
-them. Every write is keyed by the legacy payment id, so a retry, a webhook
-replay or the repair script converges on the same rows.
+paid-then-waitlisted registration whose offer was confirmed) and writes what
+the invoice pay-link path writes: a first-month tuition invoice at the amount
+charged, paid by the checkout's own ledger row. The allocation lands while the
+invoice is still a draft, so a failure part-way leaves a draft (never emailed,
+never charged), and a retry converges on the same rows through the same keys.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Literal, Protocol
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -30,29 +31,28 @@ from backend.v2.contexts.billing.application.use_cases.bill_enrollment_period im
     BillEnrollmentPeriod,
     BillEnrollmentPeriodCommand,
     EnrollmentBillingTarget,
+    KnownBillingTarget,
+    live_period_invoices,
 )
 from backend.v2.contexts.billing.application.use_cases.checkout_allocation import (
     allocate_checkout_payment_across_invoices,
 )
-from backend.v2.contexts.billing.domain.billing_audit import BillingAuditEntry
-from backend.v2.contexts.billing.domain.ledger import (
-    LedgerInvoice,
-    LedgerPayment,
-    finalize,
-    invoice_holds_tuition,
+from backend.v2.contexts.billing.application.use_cases.invoice_prefix import (
+    BillingAuditAppender,
 )
+from backend.v2.contexts.billing.domain.billing_audit import BillingAuditEntry
+from backend.v2.contexts.billing.domain.ledger import LedgerInvoice, invoice_holds_tuition
 from backend.v2.shared.ids import new_ulid
 
-#: A refunded or partly refunded checkout needs a person: recording the full
-#: amount would show money the academy no longer holds.
-_RECORDABLE_STATUSES = frozenset({"succeeded", "paid"})
-_LIVE_INVOICE_STATUSES = {"draft", "open", "partially_paid", "paid", "uncollectible"}
+log = logging.getLogger(__name__)
+
+#: Statuses of an attempt that never took the parent's money, so a caller may
+#: try the application's other (superseded) attempts.
+UNPAID_SKIPS = frozenset(
+    {"payment_not_found", "payment_pending", "payment_failed", "payment_expired"}
+)
 
 Outcome = Literal["recorded", "already_recorded", "skipped"]
-
-
-class BillingAuditWriter(Protocol):
-    async def append(self, entry: BillingAuditEntry) -> None: ...
 
 
 class RecordRegistrationCheckoutCommand(BaseModel):
@@ -76,18 +76,6 @@ class RecordRegistrationCheckoutResult(BaseModel):
     ledger_payment_id: str | None = None
 
 
-def ledger_payment_id_for(payment_id: str) -> str:
-    return f"ledger-pay-reg:{payment_id}"
-
-
-class _OneTarget:
-    def __init__(self, target: EnrollmentBillingTarget) -> None:
-        self._target = target
-
-    async def load(self, enrollment_id: str, period: str) -> EnrollmentBillingTarget | None:
-        return self._target if enrollment_id == self._target.enrollment_id else None
-
-
 class RecordRegistrationCheckoutPayment:
     def __init__(
         self,
@@ -95,7 +83,7 @@ class RecordRegistrationCheckoutPayment:
         payments: PaymentSnapshotReader,
         ledger: LedgerRepository,
         add_line: AddInvoiceLine,
-        audit: BillingAuditWriter | None = None,
+        audit: BillingAuditAppender,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._payments = payments
@@ -110,8 +98,11 @@ class RecordRegistrationCheckoutPayment:
         payment = await self._payments.get(cmd.payment_id)
         if payment is None:
             return _skip("payment_not_found")
-        if payment.status not in _RECORDABLE_STATUSES:
+        if payment.status not in ("succeeded", "paid"):
             return _skip(f"payment_{payment.status}")
+        if payment.refunded_cents > 0:
+            # Recording the full amount would show money the academy no longer holds.
+            return _skip("payment_partly_refunded")
         if payment.parent_id != cmd.parent_id:
             return _skip("parent_mismatch")
         if payment.amount_cents <= 0:
@@ -125,97 +116,87 @@ class RecordRegistrationCheckoutPayment:
             return _skip("no_first_month_snapshot")
         period = snapshot.billing_period_label
         amount = payment.amount_cents
-
         if not payment.stripe_payment_intent_id:
             return _skip("no_payment_intent")
         recorded = await self._ledger.get_payment_by_stripe_payment_intent_id(
             payment.stripe_payment_intent_id
         )
-        own_ids = {payment.payment_id, ledger_payment_id_for(payment.payment_id)}
-        if recorded is not None and recorded.payment_id not in own_ids:
+        if recorded is None:
+            # A checkout from before ledger payments existed: the repair script
+            # lists it for a person rather than minting a second payment row.
+            return _skip("payment_not_in_ledger")
+        if recorded.payment_id != payment.payment_id:
             # Another path (pay link, reconciler, a hand-confirmed legacy match)
             # already holds this charge; allocating it here would count it twice.
             return _skip("payment_intent_already_in_ledger")
-        if recorded is not None and await self._ledger.list_allocations_for_payment(
-            recorded.payment_id
-        ):
-            return RecordRegistrationCheckoutResult(
-                outcome="already_recorded",
-                period=period,
-                amount_cents=amount,
-                ledger_payment_id=recorded.payment_id,
-            )
 
-        # Money side first: if anything below fails, the family is left with
-        # an unapplied payment (account credit), never an open invoice for a
-        # month they already paid. A retry converges on the same rows.
-        now = self._now()
-        if recorded is not None and recorded.payment_id == payment.payment_id:
-            # Since the Phase 5 freeze the checkout's own row lives in
-            # ledger_payments (payment_origin legacy_payment) with nothing
-            # allocatable; the PaymentIntent index allows no second row.
-            ledger_payment = await self._ledger.arm_legacy_checkout_payment(
-                payment.payment_id, paid_at=payment.updated_at, now=now
+        key_prefix = f"registration-checkout-alloc:{payment.payment_id}"
+        existing = await self._tuition_invoice(cmd.enrollment_id, period)
+        ours = None
+        if existing is not None:
+            ours = await self._ledger.get_payment_allocation_by_idempotency_key(
+                f"{key_prefix}:{existing.invoice_id}"
             )
-            if ledger_payment is None:
-                raise LookupError(f"ledger row for payment {payment.payment_id} vanished")
-        else:
-            # An older checkout that only ever reached the legacy collection.
-            ledger_payment = await self._ledger.record_payment(
-                LedgerPayment(
-                    payment_id=ledger_payment_id_for(payment.payment_id),
-                    academy_id=payment.academy_id,
-                    parent_id=payment.parent_id,
+            if ours is None and (
+                existing.total_cents != amount or existing.balance_due_cents != amount
+            ):
+                # Paying a month billed at another figure would leave a balance
+                # due or an unasked-for credit for a family that paid: a person
+                # decides.
+                return _skip("month_already_invoiced")
+            if ours is not None and existing.status == "paid":
+                return RecordRegistrationCheckoutResult(
+                    outcome="already_recorded",
+                    period=period,
                     amount_cents=amount,
-                    unapplied_amount_cents=amount,
-                    currency=payment.currency,
-                    status="succeeded",
-                    payment_method="stripe_checkout",
-                    stripe_payment_intent_id=payment.stripe_payment_intent_id,
-                    stripe_account_id=payment.stripe_account_id,
-                    paid_at=payment.updated_at,
-                    metadata={
-                        "source": "registration_checkout",
-                        "legacy_payment_id": payment.payment_id,
-                    },
-                    created_at=now,
-                    updated_at=now,
-                ),
-                idempotency_key=f"registration-checkout:{payment.payment_id}",
-            )
-        if ledger_payment.unapplied_amount_cents < amount:
-            # Refunded or spent since the checks above; a person decides.
-            return _skip("payment_not_allocatable")
-        invoice = await self._first_month_invoice(
+                    invoice_id=existing.invoice_id,
+                    ledger_payment_id=recorded.payment_id,
+                )
+
+        now = self._now()
+        ledger_payment = await self._ledger.arm_legacy_checkout_payment(
+            payment.payment_id, paid_at=payment.created_at, now=now
+        )
+        if ledger_payment is None:
+            return _skip("payment_not_in_ledger")
+        invoice = existing or await self._new_draft(
             cmd, period=period, amount=amount, academy_id=payment.academy_id
         )
+        if invoice is None:
+            return _skip("month_already_invoiced")
+        if ours is None and ledger_payment.unapplied_amount_cents < amount:
+            # Spent or refunded since the checks above; a person decides.
+            return _skip("payment_not_allocatable")
         await allocate_checkout_payment_across_invoices(
             ledger=self._ledger,
             payment=ledger_payment,
             invoices=[invoice],
             amount_cents=amount,
-            allocation_key_prefix=f"registration-checkout-alloc:{payment.payment_id}",
+            allocation_key_prefix=key_prefix,
         )
-        if self._audit is not None:
-            await self._audit.append(
-                BillingAuditEntry(
-                    audit_id=new_ulid(),
-                    academy_id=payment.academy_id,
-                    action="registration_checkout_recorded",
-                    actor_id=cmd.actor_id,
-                    at=now,
-                    invoice_id=invoice.invoice_id,
-                    payment_id=ledger_payment.payment_id,
-                    parent_id=payment.parent_id,
-                    reason="first month paid at registration checkout",
-                    after={
-                        "legacy_payment_id": payment.payment_id,
-                        "enrollment_id": cmd.enrollment_id,
-                        "period": period,
-                        "amount_cents": amount,
-                    },
-                )
+        paid = await self._ledger.get_invoice(invoice.invoice_id)
+        if paid is not None and paid.status == "paid" and paid.finalized_at is None:
+            await self._ledger.save_invoice(
+                paid.model_copy(update={"finalized_at": now, "updated_at": now})
             )
+        await self._audit.append(
+            BillingAuditEntry(
+                audit_id=new_ulid(),
+                academy_id=payment.academy_id,
+                action="registration_checkout_recorded",
+                actor_id=cmd.actor_id,
+                at=now,
+                invoice_id=invoice.invoice_id,
+                payment_id=ledger_payment.payment_id,
+                parent_id=payment.parent_id,
+                reason="first month paid at registration checkout",
+                after={
+                    "enrollment_id": cmd.enrollment_id,
+                    "period": period,
+                    "amount_cents": amount,
+                },
+            )
+        )
         return RecordRegistrationCheckoutResult(
             outcome="recorded",
             period=period,
@@ -224,56 +205,34 @@ class RecordRegistrationCheckoutPayment:
             ledger_payment_id=ledger_payment.payment_id,
         )
 
-    async def _first_month_invoice(
+    async def _new_draft(
         self, cmd: RecordRegistrationCheckoutCommand, *, period: str, amount: int, academy_id: str
-    ) -> LedgerInvoice:
-        """The month's live tuition invoice if one exists, else a new one at
-        the amount the checkout charged (the snapshot's net, already
-        prorated and discounted)."""
-        existing = await self._live_tuition_invoice(cmd.enrollment_id, period)
-        if existing is None:
-            target = EnrollmentBillingTarget(
-                enrollment_id=cmd.enrollment_id,
-                academy_id=academy_id,
-                student_id=cmd.student_id,
-                parent_id=cmd.parent_id,
-                monthly_price_cents=amount,
-                tuition_description=f"Monthly tuition {period} (paid at registration)",
+    ) -> LedgerInvoice | None:
+        """A draft first-month invoice at the amount the checkout charged (the
+        snapshot's net, already prorated and discounted). None when a
+        concurrent run billed the month first."""
+        target = EnrollmentBillingTarget(
+            enrollment_id=cmd.enrollment_id,
+            academy_id=academy_id,
+            student_id=cmd.student_id,
+            parent_id=cmd.parent_id,
+            monthly_price_cents=amount,
+            tuition_description=f"Monthly tuition {period} (paid at registration)",
+        )
+        try:
+            created = await BillEnrollmentPeriod(
+                ledger=self._ledger, enrollments=KnownBillingTarget(target), add_line=self._add_line
+            ).execute(BillEnrollmentPeriodCommand(enrollment_id=cmd.enrollment_id, period=period))
+        except ValueError:
+            log.info(
+                "registration_checkout_month_billed_concurrently",
+                extra={"enrollment_id": cmd.enrollment_id, "period": period},
             )
-            try:
-                created = await BillEnrollmentPeriod(
-                    ledger=self._ledger, enrollments=_OneTarget(target), add_line=self._add_line
-                ).execute(
-                    # The default due window, not the paid date: if the
-                    # allocation below fails, a past-due open invoice would be
-                    # picked up by autopay and late fees before anyone looks.
-                    BillEnrollmentPeriodCommand(enrollment_id=cmd.enrollment_id, period=period)
-                )
-            except ValueError:
-                # A concurrent run invoiced the month between the read above
-                # and the write; allocate to that invoice instead.
-                existing = await self._live_tuition_invoice(cmd.enrollment_id, period)
-                if existing is None:
-                    raise
-            else:
-                existing = await self._ledger.get_invoice(str(created["invoice_id"]))
-                if existing is None:
-                    raise LookupError("first-month invoice vanished after creation")
-        if existing.status == "draft":
-            existing = await self._ledger.save_invoice(finalize(existing, now=self._now()))
-        return existing
+            return None
+        return await self._ledger.get_invoice(str(created["invoice_id"]))
 
-    async def _live_tuition_invoice(self, enrollment_id: str, period: str) -> LedgerInvoice | None:
-        lister = getattr(self._ledger, "list_invoices_for_enrollment_period", None)
-        live: list[LedgerInvoice]
-        if lister is not None:
-            live = await lister(enrollment_id, period, statuses=_LIVE_INVOICE_STATUSES)
-        else:
-            newest = await self._ledger.get_invoice_for_enrollment_period(
-                enrollment_id, period, statuses=_LIVE_INVOICE_STATUSES
-            )
-            live = [newest] if newest is not None else []
-        for invoice in live:
+    async def _tuition_invoice(self, enrollment_id: str, period: str) -> LedgerInvoice | None:
+        for invoice in await live_period_invoices(self._ledger, enrollment_id, period):
             lines = await self._ledger.get_lines_for_invoice(invoice.invoice_id)
             if invoice_holds_tuition(
                 (line.line_type for line in lines), total_cents=invoice.total_cents
