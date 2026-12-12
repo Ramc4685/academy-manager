@@ -1115,6 +1115,16 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         ),
     )
     app.state.admin.admin_registration_review.set_first_month_billing(_first_month_billing)
+    # A first month paid at registration checkout goes into the ledger the
+    # moment approval creates the enrollment, so the family page shows it paid.
+    from backend.v2.composition.registration_checkout_ledger import (
+        LedgerRegistrationCheckout,
+        compose_record_registration_checkout,
+    )
+
+    app.state.admin.admin_registration_review.set_checkout_ledger(
+        LedgerRegistrationCheckout(compose_record_registration_checkout(db))
+    )
     # The event-driven promotion path (Enrollment.EnrollmentCancelled ->
     # PromoteFromWaitlist, wired via install_handlers in compose_parent) is a
     # SECOND PromoteFromWaitlist instance, distinct from the one above that

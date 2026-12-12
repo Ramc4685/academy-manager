@@ -2397,6 +2397,10 @@ class HandleWebhookEvent:
             event, payment.stripe_account_id, what=f"payment {payment.payment_id}"
         )
         total_refunded = int(ch.get("amount_refunded", 0))
+        # A registration checkout allocated to its first-month invoice once the
+        # enrollment existed: the save below marks the payment row, and the
+        # invoice it paid must show the refund too (what the family page reads).
+        await self._sync_registration_invoice_refunds(str(pi_id), total_refunded)
         if total_refunded == 0 or total_refunded == payment.refunded_cents:
             return
         delta = max(0, total_refunded - payment.refunded_cents)
@@ -2420,6 +2424,20 @@ class HandleWebhookEvent:
                     reason="admin_initiated",
                 ),
             )
+        )
+
+    async def _sync_registration_invoice_refunds(self, pi_id: str, total_refunded: int) -> None:
+        if self._billing_ledger is None or total_refunded <= 0:
+            return
+        payment = await self._billing_ledger.get_payment_by_stripe_payment_intent_id(pi_id)
+        # Only allocated money: the sync's no-allocation fallback guesses
+        # autopay invoices, which a registration charge never paid.
+        if payment is None or not await self._billing_ledger.list_allocations_for_payment(
+            payment.payment_id
+        ):
+            return
+        await self._sync_invoice_refunds_for_ledger_payment(
+            pi_id=pi_id, payment=payment, total_refunded_cents=total_refunded
         )
 
     async def _on_charge_refunded_ledger(

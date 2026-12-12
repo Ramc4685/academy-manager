@@ -70,6 +70,7 @@ ACTION_LABELS: dict[str, str] = {
     "payment_return_unreconciled": "Bank returned part of a payment",
     "payroll_settings_changed": "Coach payroll settings changed",
     "enrollment_billing_changed": "Enrollment billing changed",
+    "registration_checkout_recorded": "Registration payment recorded",
     "monthly_invoices_generated": "Monthly invoices generated",
     "class_created": "Class created",
     "waiver_published": "Waiver published",

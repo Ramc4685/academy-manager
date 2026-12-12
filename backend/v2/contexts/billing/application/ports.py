@@ -1087,6 +1087,9 @@ class LedgerRepository(Protocol):
     async def get_payment_by_stripe_payment_intent_id(
         self, stripe_payment_intent_id: str
     ) -> LedgerPayment | None: ...
+    async def arm_legacy_checkout_payment(
+        self, payment_id: str, *, paid_at: datetime, now: datetime
+    ) -> LedgerPayment | None: ...
     async def record_refund_failure(
         self,
         *,

@@ -356,6 +356,46 @@ class MongoBillingLedgerRepository(TenantScopedRepository):
         )
         return self._payment_from_doc(doc) if doc else None
 
+    async def arm_legacy_checkout_payment(
+        self, payment_id: str, *, paid_at: datetime, now: datetime
+    ) -> LedgerPayment | None:
+        """Make a registration checkout row allocatable.
+
+        A checkout written through the legacy payment repository lands here
+        as ``payment_origin: legacy_payment`` with ``unapplied_amount_cents``
+        0, so nothing could ever be allocated from it. The unapplied balance
+        is derived from the row's own allocations and refunds, the same sum
+        every allocation change writes, so arming twice (or after the
+        allocation) cannot mint money that is not there. Returns the row as
+        it now stands, or None if it is not a succeeded legacy-origin row.
+        """
+        academy_id = current_academy_id()
+        armed = await self.ledger_payments.update_one(
+            {
+                "academy_id": academy_id,
+                "payment_id": payment_id,
+                "payment_origin": "legacy_payment",
+                "status": "succeeded",
+            },
+            [
+                {
+                    "$set": {
+                        "payment_method": {"$ifNull": ["$payment_method", "stripe_checkout"]},
+                        "paid_at": {"$ifNull": ["$paid_at", paid_at]},
+                    }
+                }
+            ],
+        )
+        if armed.matched_count == 0:
+            return None
+        await self._repair_payment_after_allocation_change(
+            academy_id=academy_id, payment_id=payment_id, now=now
+        )
+        doc = await self.ledger_payments.find_one(
+            {"academy_id": academy_id, "payment_id": payment_id}
+        )
+        return self._payment_from_doc(doc) if doc else None
+
     async def record_refund_failure(
         self,
         *,
