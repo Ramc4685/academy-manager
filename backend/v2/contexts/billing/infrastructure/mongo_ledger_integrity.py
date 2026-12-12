@@ -232,6 +232,7 @@ async def _first_months_unpaid(db: Any, academy_id: str, now: datetime) -> list[
     if not enrollments:
         return []
     decided: set[tuple[str, str]] = set()
+    by_student: set[tuple[str, str]] = set()
     async for inv in db["invoices"].find(
         {
             "academy_id": academy_id,
@@ -245,9 +246,12 @@ async def _first_months_unpaid(db: Any, academy_id: str, now: datetime) -> list[
         },
         {"enrollment_id": 1, "student_id": 1, "period": 1},
     ):
-        for key in (inv.get("enrollment_id"), inv.get("student_id")):
-            if key:
-                decided.add((str(key), str(inv.get("period"))))
+        # An invoice for one class decides only that class; only a hand-made
+        # invoice with no enrollment covers the student as a whole.
+        if inv.get("enrollment_id"):
+            decided.add((str(inv["enrollment_id"]), str(inv.get("period"))))
+        elif inv.get("student_id"):
+            by_student.add((str(inv["student_id"]), str(inv.get("period"))))
     students = {
         str(st["student_id"]): st
         async for st in db["students"].find(
@@ -267,7 +271,7 @@ async def _first_months_unpaid(db: Any, academy_id: str, now: datetime) -> list[
         )
         for enrollment in enrollments
         if (str(enrollment["enrollment_id"]), enrollment["_month"]) not in decided
-        and (str(enrollment.get("student_id") or ""), enrollment["_month"]) not in decided
+        and (str(enrollment.get("student_id") or ""), enrollment["_month"]) not in by_student
     ]
 
 

@@ -1242,13 +1242,15 @@ class MongoMonthlyBillingGenerator:
             return "existing", None
         return None, resumed_at
 
-    async def _invoiced_by_another_path(self, *, enrollment_id: str, period: str) -> bool:
+    async def _invoiced_by_another_path(
+        self, *, enrollment_id: str, period: str, blank_claims: bool = True
+    ) -> bool:
         """The month already holds a tuition invoice written by some other path
         ("Bill this month", checkout, pay-first). This run's own invoice id is
         left to the generation loop, which checks it is complete and repairs a
         header left without its lines by an interrupted run."""
         existing = await _existing_period_invoice_id(
-            self._db, enrollment_id=enrollment_id, period=period
+            self._db, enrollment_id=enrollment_id, period=period, blank_claims=blank_claims
         )
         return existing is not None and existing != self._monthly_invoice_id(enrollment_id, period)
 
@@ -1261,6 +1263,7 @@ class MongoMonthlyBillingGenerator:
         session_doc: dict[str, Any],
         period: str,
         academy_timezone: str,
+        blank_claims: bool = True,
     ) -> str | None:
         timezone_name = (
             await resolve_session_doc_timezone(academy_timezone_lookup(self._db), session_doc)
@@ -1271,7 +1274,9 @@ class MongoMonthlyBillingGenerator:
             return "out_of_scope"
         if not in_new_enrollment_scope(enrollment, period=period, academy_timezone=timezone_name):
             return None
-        if await self._invoiced_by_another_path(enrollment_id=enrollment_id, period=period):
+        if await self._invoiced_by_another_path(
+            enrollment_id=enrollment_id, period=period, blank_claims=blank_claims
+        ):
             # Checked before pricing so a re-run does not stamp a snapshot.
             return "existing"
         if await _other_enrollment_billed(
@@ -1333,6 +1338,7 @@ class MongoMonthlyBillingGenerator:
                 session_doc=session_docs[classified.session_id],
                 period=period,
                 academy_timezone=academy_timezone,
+                blank_claims=False,
             ):
                 continue
             unbilled.append(classified)

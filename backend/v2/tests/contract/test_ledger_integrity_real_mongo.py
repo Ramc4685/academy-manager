@@ -284,3 +284,41 @@ async def test_a_voided_or_finished_first_month_is_not_a_gap(real_db, acad) -> N
     )
 
     assert (await _gaps(real_db)).get("first_month_unpaid") == {"enr-unpaid"}
+
+
+async def test_an_invoice_for_one_class_does_not_settle_the_sibling_class(real_db, acad) -> None:
+    await _seed(real_db)
+    for enrollment_id in ("enr-tue", "enr-thu"):
+        await _enroll(real_db, enrollment_id, created_at=SEPT, skip_periods=["2026-09"])
+    # Both classes are the same child's.
+    await real_db["enrollments"].update_many({}, {"$set": {"student_id": "kid-one"}})
+    await real_db["invoices"].insert_one(
+        {
+            "academy_id": ACAD,
+            "invoice_id": "inv-tue",
+            "enrollment_id": "enr-tue",
+            "student_id": "kid-one",
+            "parent_id": "parent-enr-tue",
+            "period": "2026-09",
+            "status": "paid",
+            "total_cents": 7_000,
+            "balance_due_cents": 0,
+            "currency": "usd",
+            "created_at": NOW,
+            "updated_at": NOW,
+        }
+    )
+
+    assert (await _gaps(real_db)).get("first_month_unpaid") == {"enr-thu"}
+
+
+async def test_a_blank_draft_does_not_hide_a_new_enrollments_unbilled_month(real_db, acad) -> None:
+    await _seed(real_db)
+    await _enroll(real_db, "enr-new", billing_start_at=BILLING_DAY, created_at=BILLING_DAY)
+    # Opened by an admin and never filled in.
+    await _hand_invoice(real_db, "enr-new", lines=[])
+    await real_db[MONTHLY_GENERATION_RUNS_COLLECTION].insert_one(
+        {"academy_id": ACAD, "period": PERIOD, "completed_at": BILLING_DAY}
+    )
+
+    assert (await _gaps(real_db)).get("unbilled_enrollment") == {"enr-new"}
