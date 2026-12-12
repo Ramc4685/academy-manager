@@ -105,6 +105,10 @@ BillingAuditAction = Literal[
     # billing it again. Going forward only; before/after carry the type, the
     # reason and any invoices voided with it.
     "enrollment_billing_changed",
+    # Unattended: a first month paid at online registration checkout was put
+    # into the ledger (invoice + payment + allocation) once the enrollment
+    # existed, by approval or by the repair script.
+    "registration_checkout_recorded",
 ]
 
 

@@ -19,6 +19,10 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from backend.v2.composition.registration_checkout_ledger import (
+    LedgerRegistrationCheckout,
+    compose_record_registration_checkout,
+)
 from backend.v2.contexts.billing.application.charge_route import resolve_charge_route
 from backend.v2.contexts.billing.application.ports import LedgerRepository
 from backend.v2.contexts.billing.application.use_cases.add_invoice_line import AddInvoiceLine
@@ -316,16 +320,31 @@ class PendingSeatInvoicer:
 class PendingSeatActivationBilling:
     """``ActivationBilling``: what billing owes a row the moment it exists."""
 
-    def __init__(self, *, db: Any, invoicer: PendingSeatInvoicer) -> None:
+    def __init__(
+        self,
+        *,
+        db: Any,
+        invoicer: PendingSeatInvoicer,
+        checkout_ledger: LedgerRegistrationCheckout | None = None,
+    ) -> None:
         self._db = db
         self._invoicer = invoicer
         self._enrollments = MongoEnrollmentWriter(db)
+        self._checkout_ledger = checkout_ledger
 
     async def after_activation(self, hold: PendingSeat) -> None:
         if hold.checkout_payment_id and hold.period:
             # Paid at checkout: same marker registration approval writes, so
             # no monthly run or "Bill this month" charges that month again.
             await self._enrollments.add_skip_period(hold.enrollment_id, hold.period)
+            if self._checkout_ledger is not None:
+                await self._checkout_ledger.record_first_month(
+                    payment_ids=[hold.checkout_payment_id],
+                    enrollment_id=hold.enrollment_id,
+                    student_id=hold.student_id,
+                    parent_id=hold.parent_id,
+                    actor_id="system",
+                )
         current = await self._invoicer.period_now(hold.session_id)
         if not hold.period or current == hold.period:
             return
@@ -393,7 +412,11 @@ def compose_pending_seats(
         holds=holds,
         enrollments=MongoEnrollmentWriter(db),
         academy_id=current_academy_id,
-        billing=PendingSeatActivationBilling(db=db, invoicer=invoicer),
+        billing=PendingSeatActivationBilling(
+            db=db,
+            invoicer=invoicer,
+            checkout_ledger=LedgerRegistrationCheckout(compose_record_registration_checkout(db)),
+        ),
         sessions=MongoSessionWriter(db),
         enrollment_events=enrollment_events,
         roster_notifier=roster_notifier,

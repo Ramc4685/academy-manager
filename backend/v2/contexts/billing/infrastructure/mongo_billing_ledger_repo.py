@@ -356,6 +356,48 @@ class MongoBillingLedgerRepository(TenantScopedRepository):
         )
         return self._payment_from_doc(doc) if doc else None
 
+    async def arm_legacy_checkout_payment(
+        self, payment_id: str, *, paid_at: datetime, now: datetime
+    ) -> LedgerPayment | None:
+        """Make an unallocated registration checkout row allocatable.
+
+        A checkout written through the legacy payment repository lands here
+        as ``payment_origin: legacy_payment`` with ``unapplied_amount_cents``
+        0, so nothing could ever be allocated from it. Sets the unapplied
+        balance to the charged amount, once: only a succeeded, unrefunded row
+        still at 0 matches, and the caller has checked it has no allocations.
+        Returns the row as it now stands (None if it is not such a row).
+        """
+        academy_id = current_academy_id()
+        await self.ledger_payments.update_one(
+            {
+                "academy_id": academy_id,
+                "payment_id": payment_id,
+                "payment_origin": "legacy_payment",
+                "status": "succeeded",
+                "refunded_cents": {"$in": [0, None]},
+                "unapplied_amount_cents": 0,
+            },
+            [
+                {
+                    "$set": {
+                        "unapplied_amount_cents": "$amount_cents",
+                        "payment_method": {"$ifNull": ["$payment_method", "stripe_checkout"]},
+                        "paid_at": {"$ifNull": ["$paid_at", paid_at]},
+                        "updated_at": now,
+                    }
+                }
+            ],
+        )
+        doc = await self.ledger_payments.find_one(
+            {
+                "academy_id": academy_id,
+                "payment_id": payment_id,
+                "payment_origin": "legacy_payment",
+            }
+        )
+        return self._payment_from_doc(doc) if doc else None
+
     async def record_refund_failure(
         self,
         *,
