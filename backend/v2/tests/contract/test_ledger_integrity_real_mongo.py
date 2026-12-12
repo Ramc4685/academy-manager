@@ -3,7 +3,7 @@ and each legitimate case is left alone."""
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -31,6 +31,7 @@ from backend.v2.tests.contract.test_monthly_billing_revenue_leaks_real_mongo imp
 pytestmark = pytest.mark.asyncio
 
 NOW = MID_MONTH
+SEPT = datetime(2026, 9, 1, 17, tzinfo=UTC)
 
 
 async def _gaps(db: Any) -> dict[str, set[str]]:
@@ -94,39 +95,30 @@ async def test_a_settled_payment_that_pays_no_invoice_is_a_gap(real_db, acad) ->
     assert gaps.get("unallocated_payment") == {"pay-stuck", "pay-old"}
 
 
-async def test_a_priced_first_month_with_no_payment_and_no_sent_invoice_is_a_gap(
+async def test_a_start_month_marked_paid_at_checkout_with_no_invoice_is_a_gap(
     real_db, acad
 ) -> None:
     await _seed(real_db)
-    for enrollment_id, billing_type in (
-        ("enr-unpaid", "Standard"),
-        ("enr-invoiced", "Standard"),
-        ("enr-coach-kid", NOT_BILLED_BILLING_TYPE),
+    # Checkout quotes never record their enrollment: the enrollment's own
+    # skip_periods is what says the first month was sold.
+    for enrollment_id, fields in (
+        ("enr-unpaid", {}),
+        ("enr-invoiced", {}),
+        ("enr-coach-kid", {"billing_type": NOT_BILLED_BILLING_TYPE}),
+        ("enr-paused-later", {"skip_periods": ["2026-11"]}),
+        ("enr-billing-restarted", {"billing_started_at": SEPT}),
+        ("enr-old", {"created_at": SEPT - timedelta(days=400), "skip_periods": ["2025-07"]}),
     ):
-        await _enroll(real_db, enrollment_id, billing_type=billing_type, created_at=LONG_AGO)
-        await real_db["billing_calculation_snapshots"].insert_one(
-            {
-                "academy_id": ACAD,
-                "snapshot_id": f"snap-{enrollment_id}",
-                "calculation_type": "FIRST_MONTH_PRORATION",
-                "status": "CONSUMED",
-                "enrollment_id": enrollment_id,
-                "billing_period_label": "2026-09",
-                "final_amount_cents": 7_000,
-            }
+        await _enroll(
+            real_db,
+            enrollment_id,
+            **{
+                "billing_type": "Standard",
+                "created_at": SEPT,
+                "skip_periods": ["2026-09"],
+                **fields,
+            },
         )
-    # An abandoned checkout's quote has no enrollment: it bills nothing.
-    await real_db["billing_calculation_snapshots"].insert_one(
-        {
-            "academy_id": ACAD,
-            "snapshot_id": "snap-abandoned",
-            "calculation_type": "FIRST_MONTH_PRORATION",
-            "status": "CONSUMED",
-            "enrollment_id": None,
-            "billing_period_label": "2026-09",
-            "final_amount_cents": 7_000,
-        }
-    )
     await real_db["invoices"].insert_one(
         {
             "academy_id": ACAD,
@@ -143,9 +135,12 @@ async def test_a_priced_first_month_with_no_payment_and_no_sent_invoice_is_a_gap
         }
     )
 
-    gaps = await _gaps(real_db)
+    found = await find_ledger_integrity_gaps(real_db, now=NOW)
 
-    assert gaps.get("first_month_unpaid") == {"enr-unpaid"}
+    rows = [r for r in found["rows"] if r["kind"] == "first_month_unpaid"]
+    assert [(r["reference_id"], r["parent_id"], r["period"]) for r in rows] == [
+        ("enr-unpaid", "parent-enr-unpaid", "2026-09")
+    ]
 
 
 async def test_a_billed_enrollment_with_no_invoice_after_the_run_is_a_gap(real_db, acad) -> None:
@@ -260,38 +255,22 @@ async def test_a_withdrawal_credit_accounts_for_an_old_checkout(real_db, acad) -
     assert "unallocated_payment" not in await _gaps(real_db)
 
 
-async def test_a_refunded_voided_or_finished_first_month_is_not_a_gap(real_db, acad) -> None:
+async def test_a_voided_or_finished_first_month_is_not_a_gap(real_db, acad) -> None:
     await _seed(real_db)
-    for enrollment_id in ("enr-refunded", "enr-voided", "enr-dropped", "enr-unpaid"):
+    for enrollment_id in ("enr-voided", "enr-dropped", "enr-unpaid"):
         await _enroll(
             real_db,
             enrollment_id,
-            created_at=LONG_AGO,
+            created_at=SEPT,
+            skip_periods=["2026-09"],
             status="dropped" if enrollment_id == "enr-dropped" else "active",
         )
-        await real_db["billing_calculation_snapshots"].insert_one(
-            {
-                "academy_id": ACAD,
-                "snapshot_id": f"snap-{enrollment_id}",
-                "calculation_type": "FIRST_MONTH_PRORATION",
-                "status": "CONSUMED",
-                "enrollment_id": enrollment_id,
-                "billing_period_label": "2026-09",
-                "final_amount_cents": 7_000,
-            }
-        )
-    await _ledger_payment(
-        real_db,
-        "pay-refunded",
-        status="refunded",
-        refunded_cents=7_000,
-        calculation_snapshot_id="snap-enr-refunded",
-    )
     await real_db["invoices"].insert_one(
         {
             "academy_id": ACAD,
             "invoice_id": "inv-voided",
-            # Keyed by the student only, as a hand-made invoice may be.
+            # Keyed by the student only, as a hand-made invoice may be: the
+            # owner waived the month by voiding it.
             "student_id": "kid-enr-voided",
             "parent_id": "parent-enr-voided",
             "period": "2026-09",
