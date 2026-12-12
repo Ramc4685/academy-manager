@@ -53,7 +53,9 @@ import asyncio
 import csv
 import os
 import sys
+from datetime import UTC
 from typing import Any
+from zoneinfo import ZoneInfo
 
 _REPO_ROOT = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -151,8 +153,16 @@ async def _settled_allocation(db: Any, academy_id: str, payment_id: str) -> bool
     )
 
 
+def _month_in(instant: Any, timezone_name: str) -> str:
+    """The month of a stored instant in the quote's own zone; Mongo hands
+    back naive UTC."""
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=UTC)
+    return str(instant.astimezone(ZoneInfo(timezone_name)).strftime("%Y-%m"))
+
+
 async def _start_month_refs(
-    db: Any, academy_id: str, pay: dict[str, Any], period: str
+    db: Any, academy_id: str, pay: dict[str, Any], period: str, timezone_name: str
 ) -> list[dict[str, str]]:
     """Approval leaves no application row behind in production, so fall back to
     the family's enrollments that started in the paid month and had that month
@@ -177,7 +187,7 @@ async def _start_month_refs(
                 "$or": [{"parent_id": parent_id}, {"student_id": {"$in": student_ids}}],
             }
         )
-        if e.get("created_at") and e["created_at"].strftime("%Y-%m") == period
+        if e.get("created_at") and _month_in(e["created_at"], timezone_name) == period
     ]
     same_class = [e for e in matches if e.get("session_id") == pay.get("session_id")]
     chosen = same_class if len(same_class) == 1 else matches
@@ -235,7 +245,9 @@ async def _row(db: Any, academy_id: str, pay: dict[str, Any]) -> dict[str, str] 
 
     refs = await _enrollment_refs(db, academy_id, pid)
     if not any(r.get("enrollment_id") for r in refs):
-        refs += await _start_month_refs(db, academy_id, pay, period)
+        refs += await _start_month_refs(
+            db, academy_id, pay, period, str((snapshot or {}).get("timezone") or "UTC")
+        )
     enrolled = [r for r in refs if r.get("enrollment_id")]
     ref = enrolled[0] if len(enrolled) == 1 else {}
     if not enrolled:

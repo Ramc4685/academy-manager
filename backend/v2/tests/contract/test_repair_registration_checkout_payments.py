@@ -258,3 +258,19 @@ async def test_two_start_month_enrollments_in_other_classes_go_to_review(
 
     assert row["action"] == "review"
     assert "several enrollments" in row["reasons"]
+
+
+async def test_the_start_month_is_read_in_the_quotes_timezone(real_db, acad, tmp_path) -> None:
+    # Approved at 9pm Chicago on Nov 30: still November there, December in UTC.
+    await _checkout(real_db, payment_id="pay-late", pi="pi_late", cents=7_000, period="2026-11")
+    await _started(
+        real_db,
+        "enr-late",
+        "sess-1",
+        skip_periods=["2026-11"],
+        created_at=datetime(2026, 12, 1, 3, tzinfo=UTC),
+    )
+
+    (row,) = await repair.run(real_db, _args(tmp_path, apply=False))
+
+    assert (row["action"], row["enrollment_id"]) == ("apply", "enr-late")
