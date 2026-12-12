@@ -16805,9 +16805,6 @@
           "health": {
             "$ref": "#/components/schemas/BillingHealthDto"
           },
-          "ledger_integrity": {
-            "$ref": "#/components/schemas/LedgerIntegrityDto"
-          },
           "payments_blocked_reason": {
             "anyOf": [
               {
@@ -23920,13 +23917,6 @@
       },
       "LedgerIntegrityDto": {
         "properties": {
-          "by_kind": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "By Kind",
-            "type": "object"
-          },
           "count": {
             "default": 0,
             "title": "Count",
@@ -23942,11 +23932,6 @@
           "truncated": {
             "default": false,
             "title": "Truncated",
-            "type": "boolean"
-          },
-          "unavailable": {
-            "default": false,
-            "title": "Unavailable",
             "type": "boolean"
           }
         },
@@ -23996,17 +23981,6 @@
             "default": "",
             "title": "Reference Id",
             "type": "string"
-          },
-          "student_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Student Id"
           }
         },
         "required": [
@@ -43551,6 +43525,28 @@
         "summary": "Void Invoice Route",
         "tags": [
           "admin.billing"
+        ]
+      }
+    },
+    "/api/v2/admin/billing/ledger-integrity": {
+      "get": {
+        "description": "Money or months that fell between the cracks: a payment that pays no\ninvoice, a first month priced but never paid, a billed enrollment with no\ninvoice this month. Read on its own because it scans billing history.",
+        "operationId": "get_ledger_integrity_api_v2_admin_billing_ledger_integrity_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerIntegrityDto"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Ledger Integrity",
+        "tags": [
+          "admin.billing_health"
         ]
       }
     },

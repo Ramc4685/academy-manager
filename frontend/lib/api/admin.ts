@@ -2597,7 +2597,6 @@ export interface ConnectReadiness {
   disputes?: OpenDisputes;
   /** Refunds Stripe could not deliver: the parent has not been paid back. */
   refund_failures?: RefundFailures;
-  ledger_integrity?: LedgerIntegrity;
 }
 
 export type LedgerIntegrityKind =
@@ -2611,16 +2610,13 @@ export interface LedgerIntegrityGap {
   reference_id: string;
   amount_cents: number;
   period: string | null;
-  student_id: string | null;
   at: string | null;
 }
 
 export interface LedgerIntegrity {
   count: number;
-  by_kind: Record<string, number>;
   rows: LedgerIntegrityGap[];
   truncated: boolean;
-  unavailable: boolean;
 }
 
 export interface RefundFailure {
@@ -2682,6 +2678,11 @@ export interface AutopayDisableFailures {
   count: number;
   rows: AutopayDisableFailure[];
   truncated: boolean;
+}
+
+/** Loaded on its own, without polling: it scans billing history. */
+export function fetchLedgerIntegrity(): Promise<LedgerIntegrity> {
+  return apiFetch<LedgerIntegrity>("/admin/billing/ledger-integrity", { method: "GET" });
 }
 
 export function fetchConnectReadiness(): Promise<ConnectReadiness> {

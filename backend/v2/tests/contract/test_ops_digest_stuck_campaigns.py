@@ -46,6 +46,8 @@ async def test_ledger_integrity_gaps_reach_the_digest(real_db) -> None:
     snapshot = await collect_ops_digest(real_db, now=NOW, ledger_integrity=gaps)
 
     assert snapshot.ledger_integrity_gaps == 3
-    assert snapshot.has_attention_items
+    # A standing count reads in the body but never pins the subject.
+    without = await collect_ops_digest(real_db, now=NOW)
+    assert snapshot.has_attention_items == without.has_attention_items
     _subject, body = render_ops_digest(snapshot)
     assert "Family bills that look wrong" in body

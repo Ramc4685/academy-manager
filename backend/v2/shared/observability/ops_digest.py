@@ -244,7 +244,6 @@ class OpsDigestSnapshot:
             or self.dunning_parked_stale
             or self.digest_sends_failed_exhausted
             or self.campaigns_stuck_sending
-            or self.ledger_integrity_gaps
             or self.stale_jobs
             or self.errors
         )
@@ -612,7 +611,8 @@ def render_ops_digest(snapshot: OpsDigestSnapshot) -> tuple[str, str]:
             "Family bills that look wrong (see Billing Health)",
             snapshot.ledger_integrity_gaps,
             "now",
-            True,
+            # A standing count: it would pin the subject (see the module docstring).
+            False,
         ),
     ]
     row_html = "".join(

@@ -120,6 +120,9 @@ from backend.v2.contexts.billing.infrastructure.mongo_dunning_state_repo import 
 from backend.v2.contexts.billing.infrastructure.mongo_ledger_integrity import (
     count_ledger_integrity_gaps,
 )
+from backend.v2.contexts.billing.infrastructure.mongo_monthly_billing import (
+    MONTHLY_GENERATION_RUNS_COLLECTION,
+)
 from backend.v2.contexts.communications.application.ports import ResolvedRecipient
 from backend.v2.contexts.communications.application.use_cases.get_email_preferences import (
     GetEmailPreferences,
@@ -2085,6 +2088,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     async def _send_ops_digest() -> None:
         await _run_leased_job("send_ops_digest", timedelta(minutes=30), _send_ops_digest_body)
 
+    async def _ledger_integrity_gaps(now: datetime) -> dict[str, int]:
+        academy_ids = await _scheduler_academy_ids(
+            MongoAcademyRepository(db), scheduler_fallback_academy_id
+        )
+        return await count_ledger_integrity_gaps(db, academy_ids=academy_ids, now=now)
+
     async def _send_ops_digest_body() -> None:
         # Owner-facing, cross-academy summary of the things that fail silently:
         # quarantined/failed Stripe webhooks, dead-letter events, dunning
@@ -2101,7 +2110,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         snapshot = await collect_ops_digest(
             db,
             now=digest_now,
-            ledger_integrity=lambda: count_ledger_integrity_gaps(db, now=digest_now),
+            ledger_integrity=lambda: _ledger_integrity_gaps(digest_now),
         )
         subject, body = render_ops_digest(snapshot)
         outcome = await app.state.ops_digest_sender.send(
@@ -2736,9 +2745,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             scheduler.shutdown(wait=False)
         await dispatcher.stop()
         client.close()
-
-
-MONTHLY_GENERATION_RUNS_COLLECTION = "billing_generation_runs"
 
 
 def _previous_period(period: str) -> str:

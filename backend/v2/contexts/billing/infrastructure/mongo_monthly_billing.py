@@ -1291,14 +1291,16 @@ class MongoMonthlyBillingGenerator:
         that hold no invoice for it yet.
 
         The classifier's ``candidate`` rows, minus the generator's own pricing
-        skips that can be read without writing: no family, a $0 class fee, or
-        a tuition invoice already on the ledger.
+        skips that can be read without writing: no family, a $0 class fee, a
+        tuition invoice already on the ledger, or the run's own "billed another
+        way" checks (a re-added row whose old row holds the month, a checkout).
         """
         academy_id = current_academy_id()
         academy_timezone = await self._load_academy_timezone() or "UTC"
         unbilled: list[MonthlyEnrollmentClassification] = []
         # The dashboard runs this on every load: price each class once, not per student.
         fee_by_session: dict[str, int] = {}
+        session_docs: dict[str, dict[str, Any]] = {}
         async for classified in self.classify_monthly_enrollments(
             period, now=self._clock(), academy_timezone=academy_timezone
         ):
@@ -1310,6 +1312,7 @@ class MongoMonthlyBillingGenerator:
                 session_doc = await self._db["sessions"].find_one(
                     {"academy_id": academy_id, "session_id": classified.session_id}
                 )
+                session_docs[classified.session_id] = session_doc or {}
                 # shortcut: the class fee, not the prorated charge (pricing stamps a
                 # snapshot), so a first month with no class dates left still counts.
                 fee_by_session[classified.session_id] = await class_fee_cents_for_period(
@@ -1321,6 +1324,15 @@ class MongoMonthlyBillingGenerator:
             # and never filled it in would otherwise never see the month unbilled.
             if await _existing_period_invoice_id(
                 self._db, enrollment_id=classified.enrollment_id, period=period, blank_claims=False
+            ):
+                continue
+            if await self._full_run_skip(
+                classified.enrollment,
+                enrollment_id=classified.enrollment_id,
+                student_doc=classified.student_doc,
+                session_doc=session_docs[classified.session_id],
+                period=period,
+                academy_timezone=academy_timezone,
             ):
                 continue
             unbilled.append(classified)
@@ -2263,6 +2275,8 @@ async def _other_enrollment_billed(
 
 #: Checkout payment statuses that mean the first month was paid.
 _CHECKOUT_PAID_STATUSES = ("succeeded", "paid", "partially_refunded")
+#: One row per (academy, period) once the monthly run for that period succeeded.
+MONTHLY_GENERATION_RUNS_COLLECTION = "billing_generation_runs"
 
 
 async def _checkout_paid_period(db: Any, *, enrollment: Mapping[str, Any], period: str) -> bool:

@@ -219,6 +219,7 @@ export const queryKeys = {
       ["admin", "billing", "quarantined-events"] as const,
     connectReadiness: () =>
       ["admin", "billing", "connect-readiness"] as const,
+    ledgerIntegrity: () => ["admin", "billing", "ledger-integrity"] as const,
     invoiceAttempts: (invoiceId: string) =>
       ["admin", "billing", "invoice-attempts", invoiceId] as const,
     billingSetupAll: () => ["admin", "billing", "setup"] as const,

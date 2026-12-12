@@ -42,6 +42,7 @@ class AdminBillingHealthServices(Protocol):
     replay_webhook_event: Any
     get_billing_reconciliation_report: Any
     confirm_legacy_match: Any
+    get_ledger_integrity: Any
 
 
 def get_admin_billing_health(request: Request) -> AdminBillingHealthServices:
@@ -191,7 +192,6 @@ class LedgerIntegrityGapDto(BaseModel):
     reference_id: str = ""
     amount_cents: int = 0
     period: str | None = None
-    student_id: str | None = None
     at: datetime | None = None
 
 
@@ -199,11 +199,8 @@ class LedgerIntegrityDto(BaseModel):
     model_config = {"extra": "ignore"}
 
     count: int = 0
-    by_kind: dict[str, int] = Field(default_factory=dict)
     rows: list[LedgerIntegrityGapDto] = Field(default_factory=list)
     truncated: bool = False
-    #: The check itself failed to run; the count means nothing.
-    unavailable: bool = False
 
 
 class ConnectReadinessResponse(BaseModel):
@@ -227,10 +224,6 @@ class ConnectReadinessResponse(BaseModel):
     disputes: OpenDisputesDto = Field(default_factory=OpenDisputesDto)
     #: Refunds Stripe could not deliver; the parent has not been paid back.
     refund_failures: RefundFailuresDto = Field(default_factory=RefundFailuresDto)
-    #: Money or months that fell between the cracks: a payment that pays no
-    #: invoice, a first month priced but never paid, a billed enrollment with
-    #: no invoice this month.
-    ledger_integrity: LedgerIntegrityDto = Field(default_factory=LedgerIntegrityDto)
     health: BillingHealthDto
 
 
@@ -274,6 +267,21 @@ async def get_connect_readiness(
     read = _required(services.get_connect_readiness, "Connect readiness")
     data = await read()
     return ConnectReadinessResponse(**data)
+
+
+# --------------------------------------------------------------------------- #
+# Family bills that look wrong
+# --------------------------------------------------------------------------- #
+@router.get("/billing/ledger-integrity", response_model=LedgerIntegrityDto)
+async def get_ledger_integrity(
+    _claims: AuthClaims = Depends(require_owner()),
+    services: AdminBillingHealthServices = Depends(get_admin_billing_health),
+) -> LedgerIntegrityDto:
+    """Money or months that fell between the cracks: a payment that pays no
+    invoice, a first month priced but never paid, a billed enrollment with no
+    invoice this month. Read on its own because it scans billing history."""
+    read = _required(services.get_ledger_integrity, "Ledger integrity")
+    return LedgerIntegrityDto(**await read())
 
 
 # --------------------------------------------------------------------------- #

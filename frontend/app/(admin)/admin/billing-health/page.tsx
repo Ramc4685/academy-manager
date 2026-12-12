@@ -25,6 +25,7 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tan
 import {
   confirmLegacyMatch,
   fetchConnectReadiness,
+  fetchLedgerIntegrity,
   fetchReconciliationRuns,
   listBillingWebhookEvents,
   replayWebhookEvent,
@@ -110,6 +111,10 @@ export default function BillingHealthPage() {
     queryKey: queryKeys.admin.reconciliationRuns(),
     queryFn: () => fetchReconciliationRuns(),
     refetchInterval: 30_000,
+  });
+  const integrityQuery = useQuery({
+    queryKey: queryKeys.admin.ledgerIntegrity(),
+    queryFn: () => fetchLedgerIntegrity(),
   });
   const quarantinedQuery = useQuery({
     queryKey: queryKeys.admin.quarantinedEvents(),
@@ -438,7 +443,10 @@ export default function BillingHealthPage() {
 
         <RefundFailuresCard failures={readiness?.refund_failures} />
 
-        <LedgerIntegrityCard integrity={readiness?.ledger_integrity} />
+        <LedgerIntegrityCard
+          integrity={integrityQuery.data}
+          failed={integrityQuery.isError}
+        />
       </Section>
 
       {/* Link a Stripe charge */}
@@ -593,9 +601,14 @@ const GAP_LABEL: Record<LedgerIntegrityKind, string> = {
  * Ledger integrity (2026-12-12): money or months that fell between the cracks.
  * Nothing failed, so nothing else shows them; each row opens the family.
  */
-function LedgerIntegrityCard({ integrity }: { integrity?: LedgerIntegrity }) {
-  if (!integrity || (integrity.count === 0 && !integrity.unavailable)) return null;
-  if (integrity.unavailable) {
+function LedgerIntegrityCard({
+  integrity,
+  failed,
+}: {
+  integrity?: LedgerIntegrity;
+  failed: boolean;
+}) {
+  if (failed) {
     return (
       <Card p={16}>
         <p data-testid="ledger-integrity-unavailable" className="text-sm text-rally-muted">
@@ -604,6 +617,7 @@ function LedgerIntegrityCard({ integrity }: { integrity?: LedgerIntegrity }) {
       </Card>
     );
   }
+  if (!integrity?.count || !integrity.rows) return null;
   return (
     <Card p={16}>
       <div data-testid="ledger-integrity" className="space-y-2 text-sm">
@@ -618,7 +632,7 @@ function LedgerIntegrityCard({ integrity }: { integrity?: LedgerIntegrity }) {
         <ul className="space-y-1">
           {integrity.rows.map((row) => (
             <li
-              key={`${row.kind}-${row.reference_id}`}
+              key={`${row.kind}-${row.reference_id}-${row.period ?? ""}`}
               className="flex flex-wrap items-baseline gap-2"
             >
               {row.parent_id ? (
