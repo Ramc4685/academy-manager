@@ -1,6 +1,6 @@
 # Registration checkout payments now show on the family's bill
 
-PR: TBD
+PR: #1277
 
 ## What changed
 - When a parent pays the first month at online registration, approving the registration now records that month: the checkout's own ledger payment is made allocatable, a first-month invoice is written at the amount charged, and the payment pays it. Before this, Stripe took the money but the family page showed $0 paid and no invoice for that month. The same happens when a paid registration that was waitlisted is activated from a waitlist offer.
