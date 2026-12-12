@@ -1,6 +1,6 @@
 # Capture parent names, stop overwriting them, flag missing ones
 
-PR: TBD
+PR: #1274
 
 ## What changed
 - The email sign-up form asks for "Your name" (required, 2–120 characters, at least one letter). The name is saved on the Firebase account and becomes the parent's name. Google and Apple sign-up are unchanged.
