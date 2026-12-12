@@ -67,6 +67,20 @@ class FakeBillingHealth:
     async def get_connect_readiness(self) -> dict[str, Any]:
         return self.readiness
 
+    async def get_ledger_integrity(self) -> dict[str, Any]:
+        return {
+            "count": 1,
+            "rows": [
+                {
+                    "kind": "unallocated_payment",
+                    "parent_id": "parent-1",
+                    "reference_id": "pay-1",
+                    "amount_cents": 7_000,
+                }
+            ],
+            "truncated": False,
+        }
+
     async def list_reconciliation_runs(self) -> list[dict[str, Any]]:
         return self.runs
 
@@ -151,6 +165,7 @@ def owner(services: FakeBillingHealth) -> Iterator[TestClient]:
 # --------------------------------------------------------------------------- #
 ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/api/v2/admin/billing/connect-readiness", None),
+    ("GET", "/api/v2/admin/billing/ledger-integrity", None),
     ("GET", "/api/v2/admin/billing/webhooks?status=quarantined&limit=50", None),
     ("POST", "/api/v2/admin/billing/webhook-events/evt_1/replay", None),
     ("GET", "/api/v2/admin/billing/reconciliation-runs", None),
@@ -360,3 +375,15 @@ def test_confirm_refuses_a_non_positive_amount(owner: TestClient) -> None:
         json={"invoice_id": "inv-1", "stripe_charge_id": "ch_1", "amount_cents": 0},
     )
     assert response.status_code == 422
+
+
+def test_ledger_integrity_lists_each_family_with_its_gap(owner: TestClient) -> None:
+    body = owner.get("/api/v2/admin/billing/ledger-integrity").json()
+
+    assert body["count"] == 1
+    (row,) = body["rows"]
+    assert (row["kind"], row["parent_id"], row["amount_cents"]) == (
+        "unallocated_payment",
+        "parent-1",
+        7_000,
+    )

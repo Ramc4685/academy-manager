@@ -152,6 +152,18 @@ test.describe("SaaS v2 — coach attendance is tenant-scoped", () => {
 
     // Coach Today reads the AI-notes switch; unstubbed it 502s into the console.
     await page.route("**/api/v2/coach/ai/status", (route) => fulfillJson(route, { enabled: false }));
+    // The coach shell also loads these; unstubbed they 502 into the console
+    // whenever they land before the assertion (seen under full-suite load).
+    await page.route("**/api/v2/coach/sessions", (route) => fulfillJson(route, { sessions: [] }));
+    await page.route("**/api/v2/coach/pathway", (route) => fulfillJson(route, { programs: [] }));
+    await page.route("**/api/v2/coach/profile", (route) =>
+      fulfillJson(route, {
+        user_id: "coach-b",
+        display_name: "Coach B",
+        email: "coach-b@example.com",
+        phone: null,
+      }),
+    );
 
     await page.goto("/coach/today");
     await expect(page.getByTestId("coach-today")).toBeVisible();

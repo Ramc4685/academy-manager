@@ -383,6 +383,9 @@ test.describe("billing trust and recovery surfaces", () => {
     await page.route("**/api/v2/admin/billing/reconciliation-runs", (route) =>
       fulfillJson(route, { runs: [] }),
     );
+    await page.route("**/api/v2/admin/billing/ledger-integrity", (route) =>
+      fulfillJson(route, { count: 0, rows: [], truncated: false }),
+    );
     await page.goto("/admin/billing-health");
     await expect(page.getByTestId("reconciliation-lookup")).toBeVisible();
 

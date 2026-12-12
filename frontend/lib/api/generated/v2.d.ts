@@ -703,6 +703,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/admin/billing/ledger-integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ledger Integrity
+         * @description Money or months that fell between the cracks: a payment that pays no
+         *     invoice, a first month quoted at registration but never paid or
+         *     invoiced, a billed enrollment with no
+         *     invoice this month. Read on its own because it scans billing history.
+         */
+        get: operations["get_ledger_integrity_api_v2_admin_billing_ledger_integrity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/admin/billing/legacy-match/confirm": {
         parameters: {
             query?: never;
@@ -17083,6 +17106,45 @@ export interface components {
             /** Student Name */
             student_name: string | null;
         };
+        /** LedgerIntegrityDto */
+        LedgerIntegrityDto: {
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
+            /** Rows */
+            rows?: components["schemas"]["LedgerIntegrityGapDto"][];
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
+        /** LedgerIntegrityGapDto */
+        LedgerIntegrityGapDto: {
+            /**
+             * Amount Cents
+             * @default 0
+             */
+            amount_cents: number;
+            /** At */
+            at?: string | null;
+            /** Kind */
+            kind: string;
+            /**
+             * Parent Id
+             * @default
+             */
+            parent_id: string;
+            /** Period */
+            period?: string | null;
+            /**
+             * Reference Id
+             * @default
+             */
+            reference_id: string;
+        };
         /** LessonCardView */
         LessonCardView: {
             /**
@@ -24569,6 +24631,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ledger_integrity_api_v2_admin_billing_ledger_integrity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerIntegrityDto"];
                 };
             };
         };

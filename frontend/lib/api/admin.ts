@@ -2599,6 +2599,26 @@ export interface ConnectReadiness {
   refund_failures?: RefundFailures;
 }
 
+export type LedgerIntegrityKind =
+  | "unallocated_payment"
+  | "first_month_unpaid"
+  | "unbilled_enrollment";
+
+export interface LedgerIntegrityGap {
+  kind: LedgerIntegrityKind;
+  parent_id: string;
+  reference_id: string;
+  amount_cents: number;
+  period: string | null;
+  at: string | null;
+}
+
+export interface LedgerIntegrity {
+  count: number;
+  rows: LedgerIntegrityGap[];
+  truncated: boolean;
+}
+
 export interface RefundFailure {
   refund_id: string;
   payment_id: string;
@@ -2658,6 +2678,11 @@ export interface AutopayDisableFailures {
   count: number;
   rows: AutopayDisableFailure[];
   truncated: boolean;
+}
+
+/** Loaded on its own, without polling: it scans billing history. */
+export function fetchLedgerIntegrity(): Promise<LedgerIntegrity> {
+  return apiFetch<LedgerIntegrity>("/admin/billing/ledger-integrity", { method: "GET" });
 }
 
 export function fetchConnectReadiness(): Promise<ConnectReadiness> {

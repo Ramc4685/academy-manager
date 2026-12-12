@@ -47,6 +47,9 @@ from backend.v2.contexts.billing.infrastructure.mongo_connected_account_repo imp
 from backend.v2.contexts.billing.infrastructure.mongo_dunning_state_repo import (
     MongoDunningStateRepository,
 )
+from backend.v2.contexts.billing.infrastructure.mongo_ledger_integrity import (
+    find_ledger_integrity_gaps,
+)
 from backend.v2.contexts.billing.infrastructure.mongo_parent_billing_customer_repo import (
     MongoParentBillingCustomerRepository,
 )
@@ -71,6 +74,8 @@ class AdminBillingHealth:
     replay_webhook_event: Callable[[str], Awaitable[bool]]
     get_billing_reconciliation_report: Callable[..., Awaitable[dict[str, Any]]]
     confirm_legacy_match: Callable[..., Awaitable[dict[str, Any]]]
+    #: Loaded on its own, not with the polled readiness read: it scans history.
+    get_ledger_integrity: Callable[[], Awaitable[dict[str, Any]]]
 
 
 def compose_admin_billing_health(db: Any, stripe: StripeGateway) -> AdminBillingHealth:
@@ -593,6 +598,9 @@ def compose_admin_billing_health(db: Any, stripe: StripeGateway) -> AdminBilling
             "checked_at": checked_at,
         }
 
+    async def get_ledger_integrity() -> dict[str, Any]:
+        return await find_ledger_integrity_gaps(db, now=datetime.now(UTC))
+
     return AdminBillingHealth(
         get_connect_readiness=get_connect_readiness,
         list_reconciliation_runs=list_reconciliation_runs,
@@ -601,6 +609,7 @@ def compose_admin_billing_health(db: Any, stripe: StripeGateway) -> AdminBilling
         replay_webhook_event=replay_webhook_event,
         get_billing_reconciliation_report=get_billing_reconciliation_report,
         confirm_legacy_match=confirm_legacy_match,
+        get_ledger_integrity=get_ledger_integrity,
     )
 
 
