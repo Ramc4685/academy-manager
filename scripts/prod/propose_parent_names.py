@@ -116,6 +116,11 @@ def name_is_missing(stored: object, email: object) -> bool:
     return real_parent_name(stored, email) == ""
 
 
+def _stored_name(user: dict[str, Any]) -> object:
+    # Readers fall back to the legacy `name` field (MongoUserRepository._to_domain).
+    return user.get("display_name") or user.get("name")
+
+
 def _aliases(user: dict[str, Any]) -> set[str]:
     keys = ("user_id", "auth_uid", "firebase_uid", "_id")
     return {str(user[k]) for k in keys if user.get(k)}
@@ -167,7 +172,7 @@ async def _missing_name_parents(db: Any, academy_id: str) -> list[dict[str, Any]
         ]
     }
     users = {str(u["_id"]): u async for u in db["users"].find(query)}
-    return [u for u in users.values() if name_is_missing(u.get("display_name"), u.get("email"))]
+    return [u for u in users.values() if name_is_missing(_stored_name(u), u.get("email"))]
 
 
 def _same_email(left: object, right: object) -> bool:
@@ -282,7 +287,7 @@ async def run(db: Any, args: argparse.Namespace) -> list[dict[str, str]]:
             {
                 "user_id": pid,
                 "email": p.get("email") or "",
-                "stored_name": p.get("display_name") or "",
+                "stored_name": str(_stored_name(p) or ""),
                 "proposed_name": prop.name or "",
                 "apply_eligible": "yes" if prop.apply_eligible else "no",
                 "why": prop.why,
@@ -314,7 +319,7 @@ async def run(db: Any, args: argparse.Namespace) -> list[dict[str, str]]:
         for row in eligible:
             # Re-read right before writing: a name typed since the scan wins.
             fresh = await db["users"].find_one({"_id": by_id[row["user_id"]]["_id"]})
-            if fresh is None or not name_is_missing(fresh.get("display_name"), fresh.get("email")):
+            if fresh is None or not name_is_missing(_stored_name(fresh), fresh.get("email")):
                 print(f"  SKIP {row['user_id']}: name set since the scan")
                 continue
             # shortcut: re-read then write is not compare-and-set; a staff edit in

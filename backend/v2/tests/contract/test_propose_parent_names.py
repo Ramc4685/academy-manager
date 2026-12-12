@@ -87,6 +87,8 @@ async def test_apply_writes_eligible_names_and_never_overwrites_a_real_one(
             _parent("u-blank", "two@example.com", ""),
             _parent("u-real", "three@example.com", "Real Name"),
             _parent("u-weak", "four@example.com", "four@example.com"),
+            # A real name kept only in the legacy `name` field is still a name.
+            {**_parent("u-legacy", "six@example.com", None), "name": "Lee Legacy"},
             # Another academy's parent is out of scope.
             {**_parent("u-other", "five@example.com", ""), "academy_id": "academy-b"},
         ]
@@ -107,6 +109,9 @@ async def test_apply_writes_eligible_names_and_never_overwrites_a_real_one(
             {"academy_id": "academy-b", "parent_user_id": "u-other", "parent_name": "Out Of"},
         ]
     )
+    await db["waiver_signatures"].insert_one(
+        {"academy_id": A, "parent_user_id": "u-legacy", "signer_name": "Other Person"}
+    )
     await db["family_contacts"].insert_one(
         {"academy_id": A, "parent_id": "u-weak", "relationship": "parent", "name": "Dee Four"}
     )
@@ -121,6 +126,7 @@ async def test_apply_writes_eligible_names_and_never_overwrites_a_real_one(
     assert users["u-email"]["display_name"] == "Alex One"
     assert users["u-blank"]["display_name"] == "Blair Two"
     assert users["u-real"]["display_name"] == "Real Name"
+    assert users["u-legacy"]["display_name"] is None
     assert users["u-weak"]["display_name"] == "four@example.com"
     assert users["u-other"]["display_name"] == ""
     audits = [a async for a in db["audit_logs"].find({"action": "user.edited"})]
