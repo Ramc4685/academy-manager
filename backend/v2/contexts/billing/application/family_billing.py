@@ -112,6 +112,13 @@ class EnrollmentFacts:
     not_billed: bool = False
     not_billed_reason: str | None = None
     not_billed_note: str | None = None
+    #: When the child joined (``enrolled_at``, else the row's ``created_at``),
+    #: billing started, the class ended, and a scheduled end-of-period drop
+    #: takes effect. Instants; the view shows them as academy-local days.
+    enrolled_at: datetime | None = None
+    billing_start_at: datetime | None = None
+    ended_at: datetime | None = None
+    leaving_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -889,7 +896,7 @@ def build_timeline(facts: FamilyFacts, *, zone: tzinfo) -> list[dict[str, Any]]:
 # --------------------------------------------------------------------------- view
 
 
-def _enrollment_payload(e: EnrollmentFacts) -> dict[str, Any]:
+def _enrollment_payload(e: EnrollmentFacts, zone: tzinfo) -> dict[str, Any]:
     live = e.status not in _CANCELLED_ENROLLMENT_STATUSES
     return {
         "enrollment_id": e.enrollment_id,
@@ -906,6 +913,11 @@ def _enrollment_payload(e: EnrollmentFacts) -> dict[str, Any]:
         "not_billed": e.not_billed,
         "not_billed_reason": e.not_billed_reason,
         "not_billed_note": e.not_billed_note,
+        "enrolled_on": _iso(_local_day(e.enrolled_at, zone)),
+        "billing_start_on": _iso(_local_day(e.billing_start_at, zone)),
+        # An end stamp on a live row (a re-activated class) is history, not "left".
+        "ended_on": None if live else _iso(_local_day(e.ended_at, zone)),
+        "leaving_on": _iso(_local_day(e.leaving_at, zone)) if live else None,
         "actions": ["recurring_discount"] if live else [],
     }
 
@@ -1115,7 +1127,7 @@ def build_family_billing_view(
                 "student_id": s.student_id,
                 "name": s.name,
                 "status": s.status,
-                "enrollments": [_enrollment_payload(e) for e in s.enrollments],
+                "enrollments": [_enrollment_payload(e, zone) for e in s.enrollments],
             }
             for s in facts.students
         ],

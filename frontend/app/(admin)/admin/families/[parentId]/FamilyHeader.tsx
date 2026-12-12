@@ -13,6 +13,7 @@ import { notBilledSuffix } from "@/components/admin/not-billed";
 import {
   autopayToggle,
   familyRefundLine,
+  familySinceLabel,
   refundLabel,
   registrationChips,
   undeliverableChip,
@@ -38,6 +39,7 @@ export function FamilyHeader({
   const reg = registrationChips(header.registration.state);
   const undeliverable = undeliverableChip(header.email_delivery);
   const studentCount = view.students.length;
+  const familySince = familySinceLabel(view.students);
   const nameMissing = isParentNameMissing(parent.name, parent.email);
   const lastPaymentRefund = header.last_payment
     ? refundLabel(
@@ -61,8 +63,9 @@ export function FamilyHeader({
               {nameMissing ? NAME_MISSING : parent.name}
             </h1>
           </div>
-          <p className="text-sm text-rally-muted">
+          <p className="text-sm text-rally-muted" data-testid="family-header-summary">
             {studentCount} {studentCount === 1 ? "student" : "students"}
+            {familySince ? ` · Family since ${familySince}` : ""}
           </p>
           {/* #865: the email and the number were plain text here, so the one
               thing an admin opens this page to do — reach the family about the

@@ -20634,6 +20634,17 @@
             ],
             "title": "Autopay Status"
           },
+          "billing_start_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Start On"
+          },
           "class_fee_cents": {
             "anyOf": [
               {
@@ -20645,9 +20656,42 @@
             ],
             "title": "Class Fee Cents"
           },
+          "ended_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended On"
+          },
+          "enrolled_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enrolled On"
+          },
           "enrollment_id": {
             "title": "Enrollment Id",
             "type": "string"
+          },
+          "leaving_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leaving On"
           },
           "monthly_price_cents": {
             "anyOf": [

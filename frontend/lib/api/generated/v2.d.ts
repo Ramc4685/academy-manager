@@ -15937,10 +15937,18 @@ export interface components {
             actions: "recurring_discount"[];
             /** Autopay Status */
             autopay_status?: string | null;
+            /** Billing Start On */
+            billing_start_on?: string | null;
             /** Class Fee Cents */
             class_fee_cents?: number | null;
+            /** Ended On */
+            ended_on?: string | null;
+            /** Enrolled On */
+            enrolled_on?: string | null;
             /** Enrollment Id */
             enrollment_id: string;
+            /** Leaving On */
+            leaving_on?: string | null;
             /** Monthly Price Cents */
             monthly_price_cents?: number | null;
             /**
