@@ -1,6 +1,6 @@
 # Family page shows when each child joined, started billing and left
 
-PR: TBD
+PR: #1275
 
 ## What changed
 - Each class on a family's Billing tab now has a muted line: "Joined Sep 3 · Billing from Oct 1", or just "Joined Sep 3" when billing started the same day. The year shows only for dates outside the current year.
