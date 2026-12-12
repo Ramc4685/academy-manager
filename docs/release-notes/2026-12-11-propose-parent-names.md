@@ -1,6 +1,6 @@
 # Repair script for parent names stored as emails
 
-PR: TBD
+PR: #1276
 
 ## What changed
 - New `scripts/prod/propose_parent_names.py` finds parent accounts whose name is blank or just their login email, and proposes a real name from the academy's own records. In order of preference: the registration form, a waiver signature, the student's guardian name (trusted only when the roster's parent email is the account's), an import row, the account holder's own family contact row, and (with `--firebase`) the Firebase display name. Stripe is not used. Parents are found the way the family index finds them, so a parent whose account was created at another academy is included.
