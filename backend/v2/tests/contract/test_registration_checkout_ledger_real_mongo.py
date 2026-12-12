@@ -387,6 +387,45 @@ async def test_a_failed_allocation_leaves_only_a_draft_and_a_retry_finishes(
     assert invoice["finalized_at"] is not None
 
 
+async def test_a_claim_left_pending_by_a_crash_is_settled_on_retry(
+    real_db, acad, monkeypatch
+) -> None:
+    """The process died after the allocation claim row was written and before
+    the invoice was updated: a retry must settle the claim, not trust it."""
+    await _checkout(real_db, payment_id="pay-70", pi="pi_70", cents=7_000)
+    record = compose_record_registration_checkout(real_db)
+    real_claim = record._ledger._claim_and_apply_allocation
+
+    async def die_after_claim(**kwargs: Any) -> None:
+        await real_db["payment_allocations"].insert_one(
+            {
+                "allocation_id": "alloc-crashed",
+                "academy_id": ACAD,
+                "payment_id": kwargs["payment_id"],
+                "invoice_id": kwargs["invoice_id"],
+                "amount_cents": kwargs["amount_cents"],
+                "idempotency_key": kwargs["idempotency_key"],
+                "allocation_state": "pending",
+                "claimed_at": PAID_AT,
+                "created_at": PAID_AT,
+            }
+        )
+        raise RuntimeError("process killed after the claim insert")
+
+    monkeypatch.setattr(record._ledger, "_claim_and_apply_allocation", die_after_claim)
+    with pytest.raises(RuntimeError):
+        await record.execute(_cmd("pay-70", "enr-a"))
+    monkeypatch.setattr(record._ledger, "_claim_and_apply_allocation", real_claim)
+
+    retried = await record.execute(_cmd("pay-70", "enr-a"))
+
+    assert retried.outcome == "recorded"
+    invoice = await _invoice_for(real_db, "enr-a")
+    assert (invoice["status"], invoice["balance_due_cents"]) == ("paid", 0)
+    claim = await real_db["payment_allocations"].find_one({"allocation_id": "alloc-crashed"})
+    assert claim["allocation_state"] != "pending"
+
+
 async def test_arming_again_after_recording_mints_no_money(real_db, acad) -> None:
     await _checkout(real_db, payment_id="pay-70", pi="pi_70", cents=7_000)
     await compose_record_registration_checkout(real_db).execute(_cmd("pay-70", "enr-a"))

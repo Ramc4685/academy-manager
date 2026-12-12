@@ -34,9 +34,6 @@ from backend.v2.contexts.billing.application.use_cases.bill_enrollment_period im
     KnownBillingTarget,
     live_period_invoices,
 )
-from backend.v2.contexts.billing.application.use_cases.checkout_allocation import (
-    allocate_checkout_payment_across_invoices,
-)
 from backend.v2.contexts.billing.application.use_cases.invoice_prefix import (
     BillingAuditAppender,
 )
@@ -167,15 +164,22 @@ class RecordRegistrationCheckoutPayment:
         if ours is None and ledger_payment.unapplied_amount_cents < amount:
             # Spent or refunded since the checks above; a person decides.
             return _skip("payment_not_allocatable")
-        await allocate_checkout_payment_across_invoices(
-            ledger=self._ledger,
-            payment=ledger_payment,
-            invoices=[invoice],
+        # allocate_payment, not a lookup by key: a claim left pending by a crash
+        # is only settled (or taken over past its lease) by allocating again.
+        await self._ledger.allocate_payment(
+            payment_id=ledger_payment.payment_id,
+            invoice_id=invoice.invoice_id,
             amount_cents=amount,
-            allocation_key_prefix=key_prefix,
+            idempotency_key=f"{key_prefix}:{invoice.invoice_id}",
         )
         paid = await self._ledger.get_invoice(invoice.invoice_id)
-        if paid is not None and paid.status == "paid" and paid.finalized_at is None:
+        if paid is None or paid.status != "paid":
+            log.warning(
+                "registration_checkout_invoice_not_paid",
+                extra={"enrollment_id": cmd.enrollment_id, "invoice_id": invoice.invoice_id},
+            )
+            return _skip("allocation_unsettled")
+        if paid.finalized_at is None:
             await self._ledger.save_invoice(
                 paid.model_copy(update={"finalized_at": now, "updated_at": now})
             )
