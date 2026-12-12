@@ -372,9 +372,9 @@ export function chargeFailureMessage(result: ChargeAutopayResponse): string | nu
 
 const ENDED_STATUSES = new Set(["cancelled", "withdrawn", "dropped", "deleted"]);
 
-/** A class the child has left: an ended status or an end day on the row. */
-export function isEnrollmentEnded(e: Pick<FamilyEnrollment, "status" | "ended_on">): boolean {
-  return ENDED_STATUSES.has(e.status) || Boolean(e.ended_on);
+/** A class the child has left; mirrors the backend's terminal enrollment statuses. */
+export function isEnrollmentEnded(e: Pick<FamilyEnrollment, "status">): boolean {
+  return ENDED_STATUSES.has(e.status);
 }
 
 /** "Sep 3", or "Sep 3, 2025" when the day is not in `currentYear`. */
@@ -417,7 +417,7 @@ export function enrollmentDateParts(
 }
 
 /** Live classes first, ended ones last; otherwise the server's order. */
-export function enrollmentsEndedLast<T extends Pick<FamilyEnrollment, "status" | "ended_on">>(
+export function enrollmentsEndedLast<T extends Pick<FamilyEnrollment, "status">>(
   enrollments: readonly T[],
 ): T[] {
   return [

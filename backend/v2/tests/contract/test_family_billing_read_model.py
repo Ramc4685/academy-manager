@@ -727,7 +727,13 @@ async def test_enrollment_dates_read_from_the_rows_as_local_days(db, acad) -> No
     # Chicago day.
     await db["enrollments"].update_one(
         {"enrollment_id": "e-arjun"},
-        {"$set": {"enrolled_at": datetime(2026, 9, 4, 2, 0, tzinfo=UTC)}},
+        {
+            "$set": {
+                "enrolled_at": datetime(2026, 9, 4, 2, 0, tzinfo=UTC),
+                # end_of_academy_month: the last instant of Sep in Chicago.
+                "pending_cancellation_at": datetime(2026, 10, 1, 4, 59, 59, tzinfo=UTC),
+            }
+        },
     )
     await db["student_billing_enrollments"].update_one(
         {"enrollment_id": "e-arjun"},
@@ -739,7 +745,10 @@ async def test_enrollment_dates_read_from_the_rows_as_local_days(db, acad) -> No
             "$set": {
                 "status": "withdrawn",
                 "created_at": datetime(2025, 3, 2, 15, 0, tzinfo=UTC),
+                # withdrawal_date wins over the other end stamps.
                 "withdrawal_date": datetime(2026, 8, 20, 15, 0, tzinfo=UTC),
+                "cancelled_at": datetime(2026, 8, 25, 15, 0, tzinfo=UTC),
+                "ended_at": datetime(2026, 8, 26, 15, 0, tzinfo=UTC),
             }
         },
     )
@@ -755,6 +764,7 @@ async def test_enrollment_dates_read_from_the_rows_as_local_days(db, acad) -> No
         "2026-10-01",
         None,
     )
+    assert arjun["leaving_on"] == "2026-09-30"
     assert (hannah["enrolled_on"], hannah["billing_start_on"], hannah["ended_on"]) == (
         "2025-03-02",
         None,

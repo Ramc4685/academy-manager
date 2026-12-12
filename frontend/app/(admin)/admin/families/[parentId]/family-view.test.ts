@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  dayLabel,
+  enrollmentDateParts,
+  enrollmentsEndedLast,
+  familySinceLabel,
   autopayToggle,
   chargeFailureMessage,
   currentPeriod,
@@ -21,12 +25,6 @@ import {
   timelineTone,
   tuitionLineDescription,
   undeliverableChip,
-} from "./family-view";
-import {
-  dayLabel,
-  enrollmentDateParts,
-  enrollmentsEndedLast,
-  familySinceLabel,
 } from "./family-view";
 import type {
   FamilyEnrollment,
