@@ -14656,6 +14656,7 @@ export interface components {
              */
             funds_route_to_academy: boolean;
             health: components["schemas"]["BillingHealthDto"];
+            ledger_integrity?: components["schemas"]["LedgerIntegrityDto"];
             /** Payments Blocked Reason */
             payments_blocked_reason?: string | null;
             /**
@@ -17082,6 +17083,56 @@ export interface components {
             student_id: string;
             /** Student Name */
             student_name: string | null;
+        };
+        /** LedgerIntegrityDto */
+        LedgerIntegrityDto: {
+            /** By Kind */
+            by_kind?: {
+                [key: string]: number;
+            };
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
+            /** Rows */
+            rows?: components["schemas"]["LedgerIntegrityGapDto"][];
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+            /**
+             * Unavailable
+             * @default false
+             */
+            unavailable: boolean;
+        };
+        /** LedgerIntegrityGapDto */
+        LedgerIntegrityGapDto: {
+            /**
+             * Amount Cents
+             * @default 0
+             */
+            amount_cents: number;
+            /** At */
+            at?: string | null;
+            /** Kind */
+            kind: string;
+            /**
+             * Parent Id
+             * @default
+             */
+            parent_id: string;
+            /** Period */
+            period?: string | null;
+            /**
+             * Reference Id
+             * @default
+             */
+            reference_id: string;
+            /** Student Id */
+            student_id?: string | null;
         };
         /** LessonCardView */
         LessonCardView: {

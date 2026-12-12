@@ -34,6 +34,8 @@ import {
   type ConnectReadiness,
   type OpenDisputes,
   type ReconciliationRun,
+  type LedgerIntegrity,
+  type LedgerIntegrityKind,
   type RefundFailures,
 } from "@/lib/api/admin";
 import { queryKeys } from "@/lib/query/keys";
@@ -435,6 +437,8 @@ export default function BillingHealthPage() {
         <OpenDisputesCard disputes={readiness?.disputes} />
 
         <RefundFailuresCard failures={readiness?.refund_failures} />
+
+        <LedgerIntegrityCard integrity={readiness?.ledger_integrity} />
       </Section>
 
       {/* Link a Stripe charge */}
@@ -572,6 +576,76 @@ function RefundFailuresCard({ failures }: { failures?: RefundFailures }) {
         {failures.truncated && (
           <p className="text-xs text-rally-subtle">
             Showing the {failures.rows.length} most recent of {failures.count}.
+          </p>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+const GAP_LABEL: Record<LedgerIntegrityKind, string> = {
+  unallocated_payment: "Payment not on any invoice",
+  first_month_unpaid: "First month priced, never paid",
+  unbilled_enrollment: "No invoice this month",
+};
+
+/**
+ * Ledger integrity (2026-12-12): money or months that fell between the cracks.
+ * Nothing failed, so nothing else shows them; each row opens the family.
+ */
+function LedgerIntegrityCard({ integrity }: { integrity?: LedgerIntegrity }) {
+  if (!integrity || (integrity.count === 0 && !integrity.unavailable)) return null;
+  if (integrity.unavailable) {
+    return (
+      <Card p={16}>
+        <p data-testid="ledger-integrity-unavailable" className="text-sm text-rally-muted">
+          The ledger integrity check could not run. Reload to try again.
+        </p>
+      </Card>
+    );
+  }
+  return (
+    <Card p={16}>
+      <div data-testid="ledger-integrity" className="space-y-2 text-sm">
+        <p className="font-medium text-red-700">
+          {integrity.count} {integrity.count === 1 ? "family bill looks" : "family bills look"}{" "}
+          wrong
+        </p>
+        <p className="text-xs text-rally-muted">
+          A payment that pays no invoice shows as $0 paid. A first month or a month with no
+          invoice means money was never asked for. Open the family to fix it.
+        </p>
+        <ul className="space-y-1">
+          {integrity.rows.map((row) => (
+            <li
+              key={`${row.kind}-${row.reference_id}`}
+              className="flex flex-wrap items-baseline gap-2"
+            >
+              {row.parent_id ? (
+                <Link
+                  href={`/admin/families/${encodeURIComponent(row.parent_id)}?tab=billing`}
+                  className="text-xs font-medium underline"
+                  data-testid={`integrity-${row.reference_id}`}
+                >
+                  {GAP_LABEL[row.kind] ?? row.kind}
+                </Link>
+              ) : (
+                <span className="text-xs font-medium">{GAP_LABEL[row.kind] ?? row.kind}</span>
+              )}
+              {row.amount_cents > 0 && (
+                <span className="text-xs font-medium">{formatCents(row.amount_cents)}</span>
+              )}
+              {row.period && <span className="text-xs text-rally-muted">{row.period}</span>}
+              <span className="font-mono text-xs text-rally-subtle">{row.reference_id}</span>
+              {row.at && (
+                <span className="text-xs text-rally-subtle">{formatTimestamp(row.at)}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+        {integrity.truncated && (
+          <p className="text-xs text-rally-subtle">
+            Showing {integrity.rows.length} of {integrity.count}.
           </p>
         )}
       </div>

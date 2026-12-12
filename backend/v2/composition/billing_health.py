@@ -47,6 +47,9 @@ from backend.v2.contexts.billing.infrastructure.mongo_connected_account_repo imp
 from backend.v2.contexts.billing.infrastructure.mongo_dunning_state_repo import (
     MongoDunningStateRepository,
 )
+from backend.v2.contexts.billing.infrastructure.mongo_ledger_integrity import (
+    find_ledger_integrity_gaps,
+)
 from backend.v2.contexts.billing.infrastructure.mongo_parent_billing_customer_repo import (
     MongoParentBillingCustomerRepository,
 )
@@ -163,6 +166,18 @@ def compose_admin_billing_health(db: Any, stripe: StripeGateway) -> AdminBilling
             log.warning("connect_readiness_refund_failures_failed", exc_info=True)
             refund_failures = {"count": 0, "rows": [], "truncated": False}
 
+        try:
+            ledger_integrity = await find_ledger_integrity_gaps(db, now=datetime.now(UTC))
+        except Exception:
+            log.warning("connect_readiness_ledger_integrity_failed", exc_info=True)
+            ledger_integrity = {
+                "count": 0,
+                "by_kind": {},
+                "rows": [],
+                "truncated": False,
+                "unavailable": True,
+            }
+
         ready = bool(account and account.is_ready_for_charges())
         # Same routing rule the charge paths use (domain/charge_route.py): the
         # house academy charges on the platform; anyone else needs a ready
@@ -216,6 +231,7 @@ def compose_admin_billing_health(db: Any, stripe: StripeGateway) -> AdminBilling
             "autopay_disable_failures": disable_failures,
             "disputes": disputes,
             "refund_failures": refund_failures,
+            "ledger_integrity": ledger_integrity,
             "health": verdict.as_dict(),
         }
 

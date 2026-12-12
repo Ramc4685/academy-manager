@@ -37,3 +37,15 @@ async def test_only_campaigns_sending_for_over_30_minutes_count(real_db) -> None
     assert snapshot.has_attention_items
     _subject, body = render_ops_digest(snapshot)
     assert "Email campaigns stuck sending" in body
+
+
+async def test_ledger_integrity_gaps_reach_the_digest(real_db) -> None:
+    async def gaps() -> dict[str, int]:
+        return {"ledger_integrity_gaps": 3}
+
+    snapshot = await collect_ops_digest(real_db, now=NOW, ledger_integrity=gaps)
+
+    assert snapshot.ledger_integrity_gaps == 3
+    assert snapshot.has_attention_items
+    _subject, body = render_ops_digest(snapshot)
+    assert "Family bills that look wrong" in body

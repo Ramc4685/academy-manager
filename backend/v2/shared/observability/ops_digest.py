@@ -55,7 +55,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from html import escape
@@ -221,6 +221,8 @@ class OpsDigestSnapshot:
     digest_sends_failed_exhausted: int = 0
     #: Email campaigns still ``sending`` after CAMPAIGN_STUCK_AFTER (L11).
     campaigns_stuck_sending: int = 0
+    #: Family bills that look wrong (Billing Health's ledger integrity card).
+    ledger_integrity_gaps: int = 0
     last_invoice_run: dict[str, Any] | None = None
     last_invoice_tick_at: datetime | None = None
     #: Last heartbeat per scheduled job, straight from ``ops_job_runs``.
@@ -242,6 +244,7 @@ class OpsDigestSnapshot:
             or self.dunning_parked_stale
             or self.digest_sends_failed_exhausted
             or self.campaigns_stuck_sending
+            or self.ledger_integrity_gaps
             or self.stale_jobs
             or self.errors
         )
@@ -494,6 +497,7 @@ async def collect_ops_digest(
     *,
     now: datetime | None = None,
     lookback: timedelta = LOOKBACK,
+    ledger_integrity: Callable[[], Awaitable[dict[str, int]]] | None = None,
 ) -> OpsDigestSnapshot:
     """Read the counts behind the digest.
 
@@ -515,6 +519,9 @@ async def collect_ops_digest(
         ("last_invoice_run", _last_invoice_run(db)),
         ("job_ticks", _job_ticks(db)),
     ]
+    if ledger_integrity is not None:
+        # Billing's own check, injected: shared/ cannot import a context.
+        probes.append(("ledger_integrity", ledger_integrity()))
     results = await asyncio.gather(*(coro for _, coro in probes), return_exceptions=True)
 
     values: dict[str, int] = {}
@@ -601,6 +608,12 @@ def render_ops_digest(snapshot: OpsDigestSnapshot) -> tuple[str, str]:
         ),
         ("Digest sends failed", snapshot.digest_sends_failed, "incl. will-retry", False),
         ("Email campaigns stuck sending", snapshot.campaigns_stuck_sending, "over 30m", True),
+        (
+            "Family bills that look wrong (see Billing Health)",
+            snapshot.ledger_integrity_gaps,
+            "now",
+            True,
+        ),
     ]
     row_html = "".join(
         f"<tr><td>{escape(label)}</td><td align='right'>"

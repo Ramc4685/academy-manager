@@ -117,6 +117,9 @@ from backend.v2.contexts.billing.infrastructure.mongo_connected_account_repo imp
 from backend.v2.contexts.billing.infrastructure.mongo_dunning_state_repo import (
     MongoDunningStateRepository,
 )
+from backend.v2.contexts.billing.infrastructure.mongo_ledger_integrity import (
+    count_ledger_integrity_gaps,
+)
 from backend.v2.contexts.communications.application.ports import ResolvedRecipient
 from backend.v2.contexts.communications.application.use_cases.get_email_preferences import (
     GetEmailPreferences,
@@ -2094,7 +2097,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Stamp the snapshot in the scheduler timezone: the cron fires at 07:00
         # local, so a UTC stamp would put yesterday's date on the subject line
         # in any UTC+ deployment.
-        snapshot = await collect_ops_digest(db, now=datetime.now(scheduler.timezone))  # type: ignore[union-attr]
+        digest_now = datetime.now(scheduler.timezone)  # type: ignore[union-attr]
+        snapshot = await collect_ops_digest(
+            db,
+            now=digest_now,
+            ledger_integrity=lambda: count_ledger_integrity_gaps(db, now=digest_now),
+        )
         subject, body = render_ops_digest(snapshot)
         outcome = await app.state.ops_digest_sender.send(
             recipient=ResolvedRecipient(
@@ -2117,6 +2125,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             "dunning_terminals_recent": snapshot.dunning_terminals_recent,
             "digest_sends_failed": snapshot.digest_sends_failed,
             "digest_sends_failed_exhausted": snapshot.digest_sends_failed_exhausted,
+            "ledger_integrity_gaps": snapshot.ledger_integrity_gaps,
         }
         if extra["ok"]:
             log.info("ops_digest_processed", extra=extra)

@@ -16805,6 +16805,9 @@
           "health": {
             "$ref": "#/components/schemas/BillingHealthDto"
           },
+          "ledger_integrity": {
+            "$ref": "#/components/schemas/LedgerIntegrityDto"
+          },
           "payments_blocked_reason": {
             "anyOf": [
               {
@@ -23913,6 +23916,103 @@
           "monthly_revenue_effect_cents"
         ],
         "title": "LeavingReportRowView",
+        "type": "object"
+      },
+      "LedgerIntegrityDto": {
+        "properties": {
+          "by_kind": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Kind",
+            "type": "object"
+          },
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerIntegrityGapDto"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "unavailable": {
+            "default": false,
+            "title": "Unavailable",
+            "type": "boolean"
+          }
+        },
+        "title": "LedgerIntegrityDto",
+        "type": "object"
+      },
+      "LedgerIntegrityGapDto": {
+        "properties": {
+          "amount_cents": {
+            "default": 0,
+            "title": "Amount Cents",
+            "type": "integer"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "parent_id": {
+            "default": "",
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "reference_id": {
+            "default": "",
+            "title": "Reference Id",
+            "type": "string"
+          },
+          "student_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student Id"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "LedgerIntegrityGapDto",
         "type": "object"
       },
       "LessonCardView": {

@@ -1283,8 +1283,12 @@ class MongoMonthlyBillingGenerator:
         return None
 
     async def count_unbilled_enrollments(self, period: str) -> int:
+        """The dashboard's "no invoice" item: how many :meth:`list_unbilled_enrollments`."""
+        return len(await self.list_unbilled_enrollments(period))
+
+    async def list_unbilled_enrollments(self, period: str) -> list[MonthlyEnrollmentClassification]:
         """Read-only: enrollments the monthly run would invoice for ``period``
-        that hold no invoice for it yet (the dashboard's "no invoice" item).
+        that hold no invoice for it yet.
 
         The classifier's ``candidate`` rows, minus the generator's own pricing
         skips that can be read without writing: no family, a $0 class fee, or
@@ -1292,7 +1296,7 @@ class MongoMonthlyBillingGenerator:
         """
         academy_id = current_academy_id()
         academy_timezone = await self._load_academy_timezone() or "UTC"
-        count = 0
+        unbilled: list[MonthlyEnrollmentClassification] = []
         # The dashboard runs this on every load: price each class once, not per student.
         fee_by_session: dict[str, int] = {}
         async for classified in self.classify_monthly_enrollments(
@@ -1319,8 +1323,8 @@ class MongoMonthlyBillingGenerator:
                 self._db, enrollment_id=classified.enrollment_id, period=period, blank_claims=False
             ):
                 continue
-            count += 1
-        return count
+            unbilled.append(classified)
+        return unbilled
 
     async def generate_monthly_payments(
         self, period: str, *, scope: NewEnrollmentScope | None = None

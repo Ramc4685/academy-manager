@@ -2597,6 +2597,30 @@ export interface ConnectReadiness {
   disputes?: OpenDisputes;
   /** Refunds Stripe could not deliver: the parent has not been paid back. */
   refund_failures?: RefundFailures;
+  ledger_integrity?: LedgerIntegrity;
+}
+
+export type LedgerIntegrityKind =
+  | "unallocated_payment"
+  | "first_month_unpaid"
+  | "unbilled_enrollment";
+
+export interface LedgerIntegrityGap {
+  kind: LedgerIntegrityKind;
+  parent_id: string;
+  reference_id: string;
+  amount_cents: number;
+  period: string | null;
+  student_id: string | null;
+  at: string | null;
+}
+
+export interface LedgerIntegrity {
+  count: number;
+  by_kind: Record<string, number>;
+  rows: LedgerIntegrityGap[];
+  truncated: boolean;
+  unavailable: boolean;
 }
 
 export interface RefundFailure {
