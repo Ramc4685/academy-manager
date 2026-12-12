@@ -44,6 +44,7 @@ from backend.v2.contexts.identity.domain.errors import (
     LoginInviteSendFailed,
     VerificationEmailThrottled,
 )
+from backend.v2.contexts.identity.domain.parent_name import real_parent_name
 from backend.v2.shared.comms.email_brand import branded_as
 from backend.v2.shared.comms.email_theme import INK, MUTED, EmailBrand, button, shell
 from backend.v2.shared.http.errors import DomainError
@@ -111,9 +112,7 @@ class SendRegistrationVerificationEmail:
         uid = token_claims.get("uid") or token_claims.get("sub")
         if not isinstance(uid, str) or not uid:
             raise InvalidToken("token missing uid")
-        display_name = token_claims.get("name")
-        if not isinstance(display_name, str) or not display_name.strip():
-            display_name = email
+        display_name = real_parent_name(token_claims.get("name"), email) or email
 
         # Claimed before anything is generated or sent, so a caller cannot
         # burn Firebase link quota or provider calls past the budget either.

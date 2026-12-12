@@ -93,6 +93,9 @@ import { Th } from "@/components/ds/dialog-chrome";
 import { ConfirmActionDialog } from "@/components/ds/confirm-action-dialog";
 import { PipelineBoard } from "@/components/admin/people/pipeline-board";
 
+import { ParentNameButton } from "@/components/admin/edit-parent-name";
+import { isParentNameMissing } from "@/lib/format/parent-name";
+
 import { FamilyImportPanel } from "./FamilyImportPanel";
 import { QuickAddFamily } from "./QuickAddFamily";
 
@@ -711,18 +714,33 @@ function Balance({ family, moneyView }: { family: FamilyIndexRow; moneyView: Fam
 function FamilyName({ family }: { family: FamilyIndexRow }) {
   const href = familyHref(family);
   const name = familyDisplayName(family);
-  return href ? (
-    <Link
-      href={href}
-      data-testid={`family-link-${family.family_id}`}
-      className="font-medium text-rally-base hover:underline"
-    >
-      {name}
-    </Link>
-  ) : (
-    <span data-testid={`family-name-${family.family_id}`} className="font-medium text-rally-base">
-      {name}
-    </span>
+  const missing = isParentNameMissing(family.parent_name, family.email);
+  const tone = missing ? "font-medium italic text-rally-muted" : "font-medium text-rally-base";
+  return (
+    <>
+      {href ? (
+        <Link href={href} data-testid={`family-link-${family.family_id}`} className={`${tone} hover:underline`}>
+          {name}
+        </Link>
+      ) : (
+        <span data-testid={`family-name-${family.family_id}`} className={tone}>
+          {name}
+        </span>
+      )}
+      {missing && family.has_account ? <AddNameChip family={family} /> : null}
+    </>
+  );
+}
+
+/** "Add name": the audited admin user edit, right from the list. */
+function AddNameChip({ family }: { family: FamilyIndexRow }) {
+  return (
+    <ParentNameButton
+      userId={family.family_id}
+      currentName=""
+      label="Add name"
+      testId={`admin-families-add-name-${family.family_id}`}
+    />
   );
 }
 
@@ -878,6 +896,9 @@ function FamilyPhoneRow({
         <>
           <div className="flex flex-wrap items-center gap-2">
             {moneyView !== "none" ? <StageChip state={family.stage} /> : null}
+            {family.has_account && isParentNameMissing(family.parent_name, family.email) ? (
+              <AddNameChip family={family} />
+            ) : null}
             <AtRiskChip family={family} />
             {!family.has_account ? <NoAccountChip /> : null}
             <CardLogin family={family} />

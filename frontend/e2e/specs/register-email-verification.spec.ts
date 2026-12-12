@@ -91,6 +91,7 @@ test.describe("parent email registration verification", () => {
 
     await page.goto("/register");
     await expect(page.getByTestId("register-submit")).toBeEnabled();
+    await page.getByTestId("register-name").fill("  Avery   Quinn ");
     await page.getByTestId("register-email").fill("parent@example.com");
     await expect(page.getByTestId("register-email")).toHaveValue(
       "parent@example.com",
@@ -102,6 +103,10 @@ test.describe("parent email registration verification", () => {
     await page.getByTestId("register-submit").click();
 
     await expect(page.getByRole("status")).toContainText("Account created");
+    // The cleaned name is handed to Firebase (updateProfile) at sign-up.
+    expect(
+      await page.evaluate(() => window.__E2E_FIREBASE__?.registeredDisplayName ?? null),
+    ).toBe("Avery Quinn");
     await expect(
       page.getByRole("button", { name: "Send verification email" }),
     ).toBeVisible();
@@ -162,4 +167,21 @@ test("register shows Google and email as two distinct choices", async ({ page })
     ),
   );
   expect(emailBg).not.toBe(googleBg);
+});
+
+test("register asks for a real name before creating the account", async ({ page }) => {
+  await page.goto("/register");
+  await expect(page.getByTestId("register-submit")).toBeEnabled();
+  await expect(page.getByTestId("register-name-hint")).toHaveText(
+    "Shown on your invoices and academy emails.",
+  );
+  await page.getByTestId("register-name").fill("1");
+  await page.getByTestId("register-email").fill("parent@example.com");
+  await page.getByTestId("register-password").fill("correct-horse-1");
+  await page.getByTestId("register-submit").click();
+
+  await expect(page.getByTestId("register-name-error")).toHaveText(
+    "Enter your name so the academy knows who you are.",
+  );
+  await expect(page.getByRole("status")).toHaveCount(0);
 });

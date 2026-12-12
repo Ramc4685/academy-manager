@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  cleanName,
   clearRegisterDraft,
   loadRegisterDraft,
+  NAME_ERROR,
+  nameRuleError,
   PASSWORD_RULE,
   passwordRuleError,
   saveRegisterDraft,
@@ -47,5 +50,20 @@ describe("register form (S23)", () => {
     };
     expect(() => saveRegisterDraft(blocked, "a@example.com")).not.toThrow();
     expect(loadRegisterDraft(blocked)).toBe("");
+  });
+});
+
+describe("sign-up name rule", () => {
+  it("accepts a real name and collapses spaces", () => {
+    expect(nameRuleError("  Avery   Quinn ")).toBeNull();
+    expect(cleanName("  Avery   Quinn ")).toBe("Avery Quinn");
+    expect(nameRuleError("José Núñez")).toBeNull();
+  });
+
+  it("rejects blank, one-character, letterless and over-long names", () => {
+    expect(nameRuleError("   ")).toBe(NAME_ERROR);
+    expect(nameRuleError("A")).toBe(NAME_ERROR);
+    expect(nameRuleError("12 34")).toBe(NAME_ERROR);
+    expect(nameRuleError("a".repeat(121))).toBe(NAME_ERROR);
   });
 });

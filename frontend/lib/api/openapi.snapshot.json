@@ -46345,6 +46345,22 @@
           },
           {
             "in": "query",
+            "name": "name_missing",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name Missing"
+            }
+          },
+          {
+            "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
@@ -46501,6 +46517,18 @@
             "schema": {
               "title": "Family Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Skip the 60s cache (after a write).",
+            "in": "query",
+            "name": "fresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Skip the 60s cache (after a write).",
+              "title": "Fresh",
+              "type": "boolean"
             }
           }
         ],

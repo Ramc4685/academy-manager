@@ -26666,6 +26666,7 @@ export interface operations {
                 class_id?: string | null;
                 card_on_file?: boolean | null;
                 overdue?: boolean | null;
+                name_missing?: boolean | null;
                 sort?: "name" | "stage" | "balance" | "children";
                 order?: ("asc" | "desc") | null;
                 page?: number;
@@ -26733,7 +26734,10 @@ export interface operations {
     };
     family_record_api_v2_admin_families__family_id__record_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Skip the 60s cache (after a write). */
+                fresh?: boolean;
+            };
             header?: never;
             path: {
                 family_id: string;

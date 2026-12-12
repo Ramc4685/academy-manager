@@ -4,8 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
+  cleanName,
   clearRegisterDraft,
   loadRegisterDraft,
+  NAME_HINT,
+  NAME_MAX_LENGTH,
+  nameRuleError,
   PASSWORD_RULE,
   passwordRuleError,
   saveRegisterDraft,
@@ -49,6 +53,8 @@ interface AcademyBrandProps {
 
 export default function RegisterPage({ academyName, logoUrl, brandColor }: AcademyBrandProps) {
   const router = useRouter();
+  const [name, setName] = useState("");
+  const [nameError, setNameError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -61,6 +67,11 @@ export default function RegisterPage({ academyName, logoUrl, brandColor }: Acade
     useState<User | null>(null);
   const [verificationLoading, setVerificationLoading] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  function changeName(value: string) {
+    setName(value);
+    if (nameError && !nameRuleError(value)) setNameError(null);
+  }
 
   function changeEmail(value: string) {
     setEmail(value);
@@ -155,16 +166,18 @@ export default function RegisterPage({ academyName, logoUrl, brandColor }: Acade
 
   async function handleEmailSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const nameIssue = nameRuleError(name);
+    setNameError(nameIssue);
     const ruleError = passwordRuleError(password);
     setPasswordError(ruleError);
-    if (ruleError) return;
+    if (nameIssue || ruleError) return;
     setLoading(true);
     setError(null);
     setNotice(null);
     setPendingVerificationUser(null);
     const trimmedEmail = email.trim();
     try {
-      const user = await registerWithEmail(trimmedEmail, password);
+      const user = await registerWithEmail(trimmedEmail, password, cleanName(name));
       rememberPendingParentRegistration(trimmedEmail);
       clearRegisterDraft(sessionDraftStorage());
       setPassword("");
@@ -302,6 +315,19 @@ export default function RegisterPage({ academyName, logoUrl, brandColor }: Acade
 
             <form onSubmit={handleEmailSubmit} className="mt-5 space-y-5" data-testid="register-form">
               <Field
+                id="name"
+                label="Your name"
+                type="text"
+                autoComplete="name"
+                placeholder="First and last name"
+                value={name}
+                onChange={changeName}
+                onBlur={() => name && setNameError(nameRuleError(name))}
+                maxLength={NAME_MAX_LENGTH}
+                hint={NAME_HINT}
+                error={nameError}
+              />
+              <Field
                 id="email"
                 label="Email"
                 type="email"
@@ -391,6 +417,7 @@ function Field({
   onBlur,
   hint,
   error,
+  maxLength,
 }: {
   id: string;
   label: string;
@@ -403,6 +430,7 @@ function Field({
   /** Shown under the field before typing (S23: the password rule). */
   hint?: string;
   error?: string | null;
+  maxLength?: number;
 }) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   return (
@@ -419,6 +447,7 @@ function Field({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onBlur={onBlur}
+        maxLength={maxLength}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         placeholder={placeholder}

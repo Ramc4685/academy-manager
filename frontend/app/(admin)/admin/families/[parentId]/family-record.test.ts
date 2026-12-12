@@ -112,12 +112,22 @@ describe("details", () => {
     expect(rows.map((r) => r.value)).toEqual(["Testparent One", "one@example.test", "555-0100"]);
   });
 
-  it("says Not on file rather than leaving a blank", () => {
+  it("says Name missing / Not on file rather than leaving a blank", () => {
     expect(primaryContactRows(null, null).map((r) => r.value)).toEqual([
-      "Not on file",
+      "Name missing",
       "Not on file",
       "Not on file",
     ]);
+  });
+
+  it("treats a name that is just the email as missing", () => {
+    const rows = primaryContactRows(null, {
+      parent_id: "p1",
+      name: "one@example.test",
+      email: "one@example.test",
+      phone: null,
+    });
+    expect(rows[0].value).toBe("Name missing");
   });
 });
 

@@ -7,6 +7,7 @@ import type { AdminFamilyBillingView } from "@/lib/api/admin-families";
 import { formatCents, formatInstantDay } from "@/lib/money";
 
 import { describeCardDeclineCode } from "@/lib/people-status";
+import { NAME_MISSING, isParentNameMissing } from "@/lib/format/parent-name";
 import { notBilledSuffix } from "@/components/admin/not-billed";
 
 import {
@@ -37,6 +38,7 @@ export function FamilyHeader({
   const reg = registrationChips(header.registration.state);
   const undeliverable = undeliverableChip(header.email_delivery);
   const studentCount = view.students.length;
+  const nameMissing = isParentNameMissing(parent.name, parent.email);
   const lastPaymentRefund = header.last_payment
     ? refundLabel(
         header.last_payment.amount_cents,
@@ -49,9 +51,16 @@ export function FamilyHeader({
     <Card p={20}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="font-display text-xl font-semibold text-rally-ink">
-            {parent.name ?? "Parent"}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1
+              className={`font-display text-xl font-semibold ${
+                nameMissing ? "italic text-rally-muted" : "text-rally-ink"
+              }`}
+              data-testid="family-header-name"
+            >
+              {nameMissing ? NAME_MISSING : parent.name}
+            </h1>
+          </div>
           <p className="text-sm text-rally-muted">
             {studentCount} {studentCount === 1 ? "student" : "students"}
           </p>
@@ -61,7 +70,7 @@ export function FamilyHeader({
           <ContactLinks
             className="mt-0.5 text-sm text-rally-muted"
             data-testid="family-contacts"
-            name={parent.name ?? undefined}
+            name={nameMissing ? undefined : (parent.name ?? undefined)}
             email={parent.email}
             phone={parent.phone}
             fallback="No contact details on file"

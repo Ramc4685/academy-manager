@@ -4,10 +4,10 @@ import pytest
 
 from backend.v2.contexts.identity.application.use_cases.register_public_parent import (
     RegisterPublicParent,
-    clean_display_name_hint,
 )
 from backend.v2.contexts.identity.domain.errors import InvalidToken, UserInactive
 from backend.v2.contexts.identity.domain.models import AcademyMembership, User
+from backend.v2.contexts.identity.domain.parent_name import clean_parent_name, real_parent_name
 
 
 class FakeVerifier:
@@ -60,6 +60,11 @@ class FakeUsers:
                 "email_confirmed": email_confirmed,
             }
         )
+        # Mirrors MongoUserRepository: a real stored name is never overwritten.
+        if self.existing is not None and real_parent_name(
+            self.existing.display_name, self.existing.email
+        ):
+            display_name = self.existing.display_name
         return User(
             user_id=firebase_uid,
             email=email,
@@ -666,7 +671,7 @@ async def test_non_apple_registration_does_not_confirm_email() -> None:
 def test_clean_display_name_hint_drops_control_and_format_characters(
     raw: object, expected: str
 ) -> None:
-    assert clean_display_name_hint(raw) == expected
+    assert clean_parent_name(raw) == expected
 
 
 @pytest.mark.asyncio
@@ -744,3 +749,92 @@ async def test_hint_is_ignored_for_non_apple_tokens() -> None:
     await use_case.execute("firebase-token", display_name_hint="Injected Name")
 
     assert users.ensure_calls[0]["display_name"] == "pw.parent@example.com"
+
+
+def _named_existing(display_name: str) -> User:
+    return User(
+        user_id="roster-parent-1",
+        email="parent@example.com",
+        display_name=display_name,
+        roles=("parent",),
+        is_active=True,
+        academy_id="academy-a",
+    )
+
+
+def _password_claims(name: object = None) -> dict[str, object]:
+    claims: dict[str, object] = {
+        "email": "parent@example.com",
+        "email_verified": True,
+        "uid": "firebase-pw-1",
+        "firebase": {"sign_in_provider": "password"},
+    }
+    if name is not None:
+        claims["name"] = name
+    return claims
+
+
+@pytest.mark.asyncio
+async def test_sign_up_keeps_a_real_roster_name_over_the_form_name() -> None:
+    users = FakeUsers(existing=_named_existing("Priya Raman"))
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(_password_claims(name="P Raman")), users=users, saas_mode=False
+    )
+
+    user = await use_case.execute("firebase-token")
+
+    assert users.ensure_calls[0]["display_name"] == "Priya Raman"
+    assert user.display_name == "Priya Raman"
+
+
+@pytest.mark.asyncio
+async def test_form_name_replaces_an_email_only_name() -> None:
+    users = FakeUsers(existing=_named_existing("parent@example.com"))
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(_password_claims(name="  Priya   Raman ")),
+        users=users,
+        saas_mode=False,
+    )
+
+    await use_case.execute("firebase-token")
+
+    assert users.ensure_calls[0]["display_name"] == "Priya Raman"
+
+
+@pytest.mark.asyncio
+async def test_a_name_claim_equal_to_the_email_counts_as_no_name() -> None:
+    users = FakeUsers(existing=_named_existing("Priya Raman"))
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(_password_claims(name="PARENT@example.com")),
+        users=users,
+        saas_mode=False,
+    )
+
+    await use_case.execute("firebase-token")
+
+    assert users.ensure_calls[0]["display_name"] == "Priya Raman"
+
+
+@pytest.mark.asyncio
+async def test_form_name_is_capped_at_120() -> None:
+    users = FakeUsers()
+    use_case = RegisterPublicParent(
+        verifier=FakeVerifier(_password_claims(name="a" * 300)), users=users, saas_mode=False
+    )
+
+    await use_case.execute("firebase-token")
+
+    assert users.ensure_calls[0]["display_name"] == "a" * 120
+
+
+@pytest.mark.parametrize(
+    ("value", "email", "expected"),
+    [
+        ("Priya Raman", "p@example.com", "Priya Raman"),
+        ("P@Example.com ", "p@example.com", ""),
+        ("   ", "p@example.com", ""),
+        (None, "p@example.com", ""),
+    ],
+)
+def test_real_parent_name(value: object, email: str, expected: str) -> None:
+    assert real_parent_name(value, email) == expected

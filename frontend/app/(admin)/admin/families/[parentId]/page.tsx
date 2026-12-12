@@ -28,6 +28,9 @@ import { queryKeys } from "@/lib/query/keys";
 
 import { BillingTab } from "./BillingTab";
 import { ChildDrawer } from "./ChildDrawer";
+import { ParentNameButton } from "@/components/admin/edit-parent-name";
+import { NAME_MISSING, isParentNameMissing } from "@/lib/format/parent-name";
+
 import { DetailsTab } from "./DetailsTab";
 import { MessagesTab } from "./MessagesTab";
 import { NotesTab } from "./NotesTab";
@@ -101,7 +104,10 @@ export default function FamilyRecordPage() {
     : "none";
   const kids = overviewChildren(family, billing.data?.students ?? []);
   const openChild = kids.find((k) => k.studentId === openChildId) ?? null;
-  const title = family?.parent_name ?? billing.data?.parent.name ?? family?.email ?? "Family";
+  const storedName = family?.parent_name ?? billing.data?.parent.name ?? null;
+  const parentEmail = family?.email ?? billing.data?.parent.email ?? null;
+  const nameMissing = Boolean(family || billing.data) && isParentNameMissing(storedName, parentEmail);
+  const title = nameMissing ? NAME_MISSING : (storedName ?? "Family");
 
   const closeDrawer = useCallback(() => {
     const id = openChildId;
@@ -122,11 +128,21 @@ export default function FamilyRecordPage() {
         </Link>
         <div className="flex flex-wrap items-center gap-3">
           <h1
-            className="font-display text-2xl font-semibold text-rally-ink"
+            className={`font-display text-2xl font-semibold ${
+              nameMissing ? "italic text-rally-muted" : "text-rally-ink"
+            }`}
             data-testid="family-record-name"
           >
             {title}
           </h1>
+          {nameMissing && family?.has_account && (
+            <ParentNameButton
+              userId={canonicalId ?? parentId}
+              currentName=""
+              label="Add name"
+              testId="family-record-add-name"
+            />
+          )}
           {family && (
             <span data-testid="family-record-stage">
               <Chip variant={lifecycleVariant(family.stage)} label={lifecycleLabel(family.stage)} />
