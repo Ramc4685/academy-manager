@@ -713,7 +713,8 @@ export interface paths {
         /**
          * Get Ledger Integrity
          * @description Money or months that fell between the cracks: a payment that pays no
-         *     invoice, a first month priced but never paid, a billed enrollment with no
+         *     invoice, a first month quoted at registration but never paid or
+         *     invoiced, a billed enrollment with no
          *     invoice this month. Read on its own because it scans billing history.
          */
         get: operations["get_ledger_integrity_api_v2_admin_billing_ledger_integrity_get"];

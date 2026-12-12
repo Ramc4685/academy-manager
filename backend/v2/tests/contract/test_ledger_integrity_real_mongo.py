@@ -95,18 +95,32 @@ async def test_a_settled_payment_that_pays_no_invoice_is_a_gap(real_db, acad) ->
     assert gaps.get("unallocated_payment") == {"pay-stuck", "pay-old"}
 
 
-async def test_a_start_month_marked_paid_at_checkout_with_no_invoice_is_a_gap(
-    real_db, acad
-) -> None:
+async def _quote(db: Any, enrollment_id: str, *, cents: int = 7_000) -> None:
+    """A consumed first-month checkout quote, as production stores it: keyed
+    by family and month, with no enrollment."""
+    await db["billing_calculation_snapshots"].insert_one(
+        {
+            "academy_id": ACAD,
+            "snapshot_id": f"snap-{enrollment_id}",
+            "calculation_type": "FIRST_MONTH_PRORATION",
+            "status": "CONSUMED",
+            "parent_id": f"parent-{enrollment_id}",
+            "enrollment_id": None,
+            "billing_period_label": "2026-09",
+            "final_amount_cents": cents,
+        }
+    )
+
+
+async def test_a_priced_first_month_never_paid_or_invoiced_is_a_gap(real_db, acad) -> None:
     await _seed(real_db)
-    # Checkout quotes never record their enrollment: the enrollment's own
-    # skip_periods is what says the first month was sold.
     for enrollment_id, fields in (
         ("enr-unpaid", {}),
+        ("enr-paid", {}),
+        ("enr-free", {}),
         ("enr-invoiced", {}),
         ("enr-coach-kid", {"billing_type": NOT_BILLED_BILLING_TYPE}),
         ("enr-paused-later", {"skip_periods": ["2026-11"]}),
-        ("enr-billing-restarted", {"billing_started_at": SEPT}),
         ("enr-old", {"created_at": SEPT - timedelta(days=400), "skip_periods": ["2025-07"]}),
     ):
         await _enroll(
@@ -119,6 +133,18 @@ async def test_a_start_month_marked_paid_at_checkout_with_no_invoice_is_a_gap(
                 **fields,
             },
         )
+        await _quote(real_db, enrollment_id, cents=0 if enrollment_id == "enr-free" else 7_000)
+    # Registration rows carry no parent: it comes from the student.
+    await real_db["enrollments"].update_one(
+        {"enrollment_id": "enr-unpaid"}, {"$unset": {"parent_id": ""}}
+    )
+    # Paid but never recorded is unallocated_payment's row, not this one.
+    await _ledger_payment(
+        real_db,
+        "pay-enr-paid",
+        parent_id="parent-enr-paid",
+        calculation_snapshot_id="snap-enr-paid",
+    )
     await real_db["invoices"].insert_one(
         {
             "academy_id": ACAD,
@@ -265,6 +291,7 @@ async def test_a_voided_or_finished_first_month_is_not_a_gap(real_db, acad) -> N
             skip_periods=["2026-09"],
             status="dropped" if enrollment_id == "enr-dropped" else "active",
         )
+        await _quote(real_db, enrollment_id)
     await real_db["invoices"].insert_one(
         {
             "academy_id": ACAD,
@@ -290,6 +317,7 @@ async def test_an_invoice_for_one_class_does_not_settle_the_sibling_class(real_d
     await _seed(real_db)
     for enrollment_id in ("enr-tue", "enr-thu"):
         await _enroll(real_db, enrollment_id, created_at=SEPT, skip_periods=["2026-09"])
+        await _quote(real_db, enrollment_id)
     # Both classes are the same child's.
     await real_db["enrollments"].update_many({}, {"$set": {"student_id": "kid-one"}})
     await real_db["invoices"].insert_one(

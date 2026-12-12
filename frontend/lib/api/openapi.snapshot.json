@@ -43530,7 +43530,7 @@
     },
     "/api/v2/admin/billing/ledger-integrity": {
       "get": {
-        "description": "Money or months that fell between the cracks: a payment that pays no\ninvoice, a first month priced but never paid, a billed enrollment with no\ninvoice this month. Read on its own because it scans billing history.",
+        "description": "Money or months that fell between the cracks: a payment that pays no\ninvoice, a first month quoted at registration but never paid or\ninvoiced, a billed enrollment with no\ninvoice this month. Read on its own because it scans billing history.",
         "operationId": "get_ledger_integrity_api_v2_admin_billing_ledger_integrity_get",
         "responses": {
           "200": {

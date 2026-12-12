@@ -5,9 +5,9 @@ Three gaps, each one a family whose bill is wrong without anything failing:
 - ``unallocated_payment``: a payment that settled over an hour ago and pays
   no invoice, so the family page shows it as $0 paid. This is how paid
   registration checkouts sat unseen until 2026-12-12.
-- ``first_month_unpaid``: a first month priced for an active enrollment (its
-  quote was consumed) with no payment for it and no invoice sent, paid or
-  voided for that month.
+- ``first_month_unpaid``: a first month the family was quoted a price for at
+  registration and never paid, with the month marked paid on the enrollment
+  and no invoice sent, paid or voided for it.
 - ``unbilled_enrollment``: an enrollment the monthly run bills that has no
   invoice for the current month, once that month's run has succeeded.
 
@@ -23,6 +23,7 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta
 from typing import Any
 
+from backend.v2.contexts.billing.domain.proration import MOVE_SOURCE_TYPE
 from backend.v2.contexts.billing.infrastructure.mongo_monthly_billing import (
     _CHECKOUT_PAID_STATUSES,
     MONTHLY_GENERATION_RUNS_COLLECTION,
@@ -43,8 +44,6 @@ UNALLOCATED_AFTER = timedelta(hours=1)
 #: widen it (or add a one-off script run) to audit older history.
 LOOKBACK = timedelta(days=365)
 _SETTLED = ("succeeded", "partially_refunded")
-#: A first month counts as paid once a payment for it settled, even if it was
-#: refunded later (the repair script reads it the same way).
 #: A void invoice is a decision someone made about the month; a draft is not.
 _MONTH_DECIDED = ("open", "partially_paid", "paid", "void")
 #: Registrations whose payment waits, by design, for an enrollment (approval,
@@ -196,9 +195,14 @@ async def _unallocated_payments(db: Any, academy_id: str, now: datetime) -> list
 
 
 async def _first_months_unpaid(db: Any, academy_id: str, now: datetime) -> list[dict[str, Any]]:
-    """Enrollments whose start month was marked paid at checkout but never
-    reached an invoice. Checkout quotes never record their enrollment, so the
-    enrollment's own ``skip_periods`` is the evidence that the month was sold."""
+    """A first month the family was quoted a price for, never paid, and that
+    no invoice records, while the child was enrolled with that month marked
+    paid at registration. A checkout that was paid but never recorded is a
+    settled payment with no allocation, so ``unallocated_payment`` lists it,
+    not this; a free (zero-quote) month has no priced quote, so is not listed.
+
+    Checkout quotes never record their enrollment: the link is the family and
+    the month, and the enrollment's own ``skip_periods``."""
     enrollments: list[dict[str, Any]] = []
     async for enrollment in db["enrollments"].find(
         {
@@ -215,43 +219,16 @@ async def _first_months_unpaid(db: Any, academy_id: str, now: datetime) -> list[
             "created_at": 1,
             "skip_periods": 1,
             "billing_type": 1,
-            "billing_started_at": 1,
         },
     ):
-        # shortcut: the UTC creation month; a registration in the last hours
-        # of a month in the academy's timezone is missed, not misflagged.
+        # shortcut: the UTC month of approval. A checkout paid in one month and
+        # approved in the next is missed here; unallocated_payment still sees
+        # a paid one.
         month = enrollment["created_at"].strftime("%Y-%m")
-        started = enrollment.get("billing_started_at")
-        if (
-            month in (enrollment.get("skip_periods") or [])
-            and not is_not_billed(enrollment)
-            # Starting billing on a not-billed enrollment skips its own month.
-            and not (started and started.strftime("%Y-%m") == month)
-        ):
+        if month in (enrollment.get("skip_periods") or []) and not is_not_billed(enrollment):
             enrollments.append({**enrollment, "_month": month})
     if not enrollments:
         return []
-    decided: set[tuple[str, str]] = set()
-    by_student: set[tuple[str, str]] = set()
-    async for inv in db["invoices"].find(
-        {
-            "academy_id": academy_id,
-            "period": {"$in": _ids(e["_month"] for e in enrollments)},
-            "status": {"$in": list(_MONTH_DECIDED)},
-            # By student too: a hand-made invoice may carry no enrollment.
-            "$or": [
-                {"enrollment_id": {"$in": _ids(e["enrollment_id"] for e in enrollments)}},
-                {"student_id": {"$in": _ids(e.get("student_id") for e in enrollments)}},
-            ],
-        },
-        {"enrollment_id": 1, "student_id": 1, "period": 1},
-    ):
-        # An invoice for one class decides only that class; only a hand-made
-        # invoice with no enrollment covers the student as a whole.
-        if inv.get("enrollment_id"):
-            decided.add((str(inv["enrollment_id"]), str(inv.get("period"))))
-        elif inv.get("student_id"):
-            by_student.add((str(inv["student_id"]), str(inv.get("period"))))
     students = {
         str(st["student_id"]): st
         async for st in db["students"].find(
@@ -262,16 +239,69 @@ async def _first_months_unpaid(db: Any, academy_id: str, now: datetime) -> list[
             {"student_id": 1, "parent_id": 1, "parent_user_id": 1},
         )
     }
-    return [
-        _row(
-            "first_month_unpaid",
-            resolved_parent_id(enrollment, students.get(str(enrollment.get("student_id")))),
-            enrollment["enrollment_id"],
-            period=enrollment["_month"],
+    for enrollment in enrollments:
+        enrollment["_parent"] = resolved_parent_id(
+            enrollment, students.get(str(enrollment.get("student_id")))
         )
-        for enrollment in enrollments
-        if (str(enrollment["enrollment_id"]), enrollment["_month"]) not in decided
-        and (str(enrollment.get("student_id") or ""), enrollment["_month"]) not in by_student
+    quoted: dict[str, tuple[str, str]] = {}
+    priced: set[tuple[str, str]] = set()
+    async for snap in db["billing_calculation_snapshots"].find(
+        {
+            "academy_id": academy_id,
+            "calculation_type": "FIRST_MONTH_PRORATION",
+            "status": "CONSUMED",
+            "parent_id": {"$in": _ids(e["_parent"] for e in enrollments)},
+            "billing_period_label": {"$in": _ids(e["_month"] for e in enrollments)},
+        },
+        {"snapshot_id": 1, "parent_id": 1, "billing_period_label": 1, "final_amount_cents": 1},
+    ):
+        key = (str(snap.get("parent_id")), str(snap.get("billing_period_label")))
+        quoted[str(snap["snapshot_id"])] = key
+        if int(snap.get("final_amount_cents") or 0) > 0:
+            priced.add(key)
+    paid: set[tuple[str, str]] = set()
+    for collection in ("ledger_payments", "payments"):
+        for snapshot_id in await db[collection].distinct(
+            "calculation_snapshot_id",
+            {
+                "academy_id": academy_id,
+                "calculation_snapshot_id": {"$in": list(quoted)},
+                # Refunded later still means the month was paid for once.
+                "status": {"$in": [*_CHECKOUT_PAID_STATUSES, "refunded"]},
+            },
+        ):
+            paid.add(quoted[str(snapshot_id)])
+    open_months = [e for e in enrollments if (e["_parent"], e["_month"]) in priced - paid]
+    if not open_months:
+        return []
+    decided: set[tuple[str, str]] = set()
+    by_student: set[tuple[str, str]] = set()
+    async for inv in db["invoices"].find(
+        {
+            "academy_id": academy_id,
+            "period": {"$in": _ids(e["_month"] for e in open_months)},
+            "status": {"$in": list(_MONTH_DECIDED)},
+            "is_deleted": {"$ne": True},
+            "source_type": {"$ne": MOVE_SOURCE_TYPE},
+            # By student too: a hand-made invoice may carry no enrollment.
+            "$or": [
+                {"enrollment_id": {"$in": _ids(e["enrollment_id"] for e in open_months)}},
+                {"student_id": {"$in": _ids(e.get("student_id") for e in open_months)}},
+            ],
+        },
+        {"enrollment_id": 1, "student_id": 1, "period": 1},
+    ):
+        # An invoice for one class decides only that class; only a hand-made
+        # invoice with no enrollment covers the student as a whole.
+        if inv.get("enrollment_id"):
+            decided.add((str(inv["enrollment_id"]), str(inv.get("period"))))
+        elif inv.get("student_id"):
+            by_student.add((str(inv["student_id"]), str(inv.get("period"))))
+    return [
+        _row("first_month_unpaid", e["_parent"], e["enrollment_id"], period=e["_month"])
+        for e in open_months
+        if (str(e["enrollment_id"]), e["_month"]) not in decided
+        and (str(e.get("student_id") or ""), e["_month"]) not in by_student
     ]
 
 

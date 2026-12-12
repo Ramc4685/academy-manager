@@ -593,7 +593,7 @@ function RefundFailuresCard({ failures }: { failures?: RefundFailures }) {
 
 const GAP_LABEL: Record<LedgerIntegrityKind, string> = {
   unallocated_payment: "Payment not on any invoice",
-  first_month_unpaid: "First month priced, never paid",
+  first_month_unpaid: "First month quoted, never paid",
   unbilled_enrollment: "No invoice this month",
 };
 
@@ -626,8 +626,9 @@ function LedgerIntegrityCard({
           wrong
         </p>
         <p className="text-xs text-rally-muted">
-          A payment that pays no invoice shows as $0 paid. A first month or a month with no
-          invoice means money was never asked for. Open the family to fix it.
+          A payment that pays no invoice was received but shows as $0 paid: record it, do not
+          bill the family again. A first month quoted but never paid, or a month with no
+          invoice, was never charged. Open the family to decide.
         </p>
         <ul className="space-y-1">
           {integrity.rows.map((row) => (

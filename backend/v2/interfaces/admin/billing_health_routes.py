@@ -278,7 +278,8 @@ async def get_ledger_integrity(
     services: AdminBillingHealthServices = Depends(get_admin_billing_health),
 ) -> LedgerIntegrityDto:
     """Money or months that fell between the cracks: a payment that pays no
-    invoice, a first month priced but never paid, a billed enrollment with no
+    invoice, a first month quoted at registration but never paid or
+    invoiced, a billed enrollment with no
     invoice this month. Read on its own because it scans billing history."""
     read = _required(services.get_ledger_integrity, "Ledger integrity")
     return LedgerIntegrityDto(**await read())
