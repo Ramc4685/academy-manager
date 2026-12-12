@@ -371,6 +371,12 @@ class MongoFamilyBillingReadModel:
             not_billed=is_not_billed(e),
             not_billed_reason=_opt_str(e.get("not_billed_reason")),
             not_billed_note=_opt_str(e.get("not_billed_note")),
+            enrolled_at=_to_datetime(e.get("enrolled_at")) or _to_datetime(e.get("created_at")),
+            billing_start_at=_to_datetime(billing.get("billing_start_date")),
+            ended_at=_to_datetime(e.get("withdrawal_date"))
+            or _to_datetime(e.get("cancelled_at"))
+            or _to_datetime(e.get("ended_at")),
+            leaving_at=_to_datetime(e.get("pending_cancellation_at")),
         )
 
     @staticmethod
@@ -643,7 +649,19 @@ class MongoFamilyBillingReadModel:
             return []
         cursor = self._db["enrollments"].find(
             {"academy_id": academy_id, "student_id": {"$in": student_ids}},
-            {"_id": 0, "enrollment_id": 1, "student_id": 1, "session_id": 1, "status": 1},
+            {
+                "_id": 0,
+                "enrollment_id": 1,
+                "student_id": 1,
+                "session_id": 1,
+                "status": 1,
+                "enrolled_at": 1,
+                "created_at": 1,
+                "withdrawal_date": 1,
+                "cancelled_at": 1,
+                "ended_at": 1,
+                "pending_cancellation_at": 1,
+            },
         )
         docs = [doc async for doc in cursor if doc.get("enrollment_id") and doc.get("student_id")]
         for doc in docs:
@@ -687,6 +705,7 @@ class MongoFamilyBillingReadModel:
                 "override_price_cents": 1,
                 "last_attempt_outcome": 1,
                 "last_failure_code": 1,
+                "billing_start_date": 1,
             },
         )
         return {str(doc["enrollment_id"]): doc async for doc in cursor}

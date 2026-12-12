@@ -99,6 +99,13 @@ class FamilyEnrollment(_View):
     not_billed: bool = False
     not_billed_reason: str | None = None
     not_billed_note: str | None = None
+    #: Academy-local days; null when never recorded (legacy rows).
+    enrolled_on: str | None = None
+    billing_start_on: str | None = None
+    #: Only on an ended class.
+    ended_on: str | None = None
+    #: A scheduled end-of-period drop on a still-live class.
+    leaving_on: str | None = None
     actions: list[EnrollmentAction] = []
 
 

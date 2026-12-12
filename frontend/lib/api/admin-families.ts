@@ -94,6 +94,13 @@ export interface FamilyEnrollment {
   not_billed?: boolean;
   not_billed_reason?: string | null;
   not_billed_note?: string | null;
+  /** Academy-local days; absent or null when never recorded (legacy rows). */
+  enrolled_on?: string | null;
+  billing_start_on?: string | null;
+  /** Only on an ended class. */
+  ended_on?: string | null;
+  /** A scheduled end-of-period drop on a still-live class. */
+  leaving_on?: string | null;
 }
 
 export interface FamilyStudent {

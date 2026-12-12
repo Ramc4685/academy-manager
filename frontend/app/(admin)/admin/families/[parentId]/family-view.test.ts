@@ -22,6 +22,12 @@ import {
   tuitionLineDescription,
   undeliverableChip,
 } from "./family-view";
+import {
+  dayLabel,
+  enrollmentDateParts,
+  enrollmentsEndedLast,
+  familySinceLabel,
+} from "./family-view";
 import type {
   FamilyEnrollment,
   FamilyHeader,
@@ -357,3 +363,87 @@ describe("chargeFailureMessage", () => {
   });
 });
 
+
+describe("enrollment dates", () => {
+  const live = { status: "active", ended_on: null, leaving_on: null };
+  const texts = (parts: { label: string; text: string }[]) =>
+    parts.map((p) => `${p.label} ${p.text}`).join(" · ");
+
+  it("shows the year only outside the current year", () => {
+    expect(dayLabel("2026-09-03", 2026)).toBe("Sep 3");
+    expect(dayLabel("2025-09-03", 2026)).toBe("Sep 3, 2025");
+  });
+
+  it("reads Joined · Billing from, or only Joined on the same day", () => {
+    expect(
+      texts(
+        enrollmentDateParts(
+          { ...live, enrolled_on: "2026-09-03", billing_start_on: "2026-10-01" },
+          2026,
+        ),
+      ),
+    ).toBe("Joined Sep 3 · Billing from Oct 1");
+    expect(
+      texts(
+        enrollmentDateParts(
+          { ...live, enrolled_on: "2026-09-03", billing_start_on: "2026-09-03" },
+          2026,
+        ),
+      ),
+    ).toBe("Joined Sep 3");
+  });
+
+  it("an ended class reads Joined · Left and a scheduled drop adds Leaving on", () => {
+    expect(
+      texts(
+        enrollmentDateParts(
+          {
+            status: "withdrawn",
+            enrolled_on: "2025-03-02",
+            billing_start_on: "2025-04-01",
+            ended_on: "2026-08-20",
+            leaving_on: null,
+          },
+          2026,
+        ),
+      ),
+    ).toBe("Joined Mar 2, 2025 · Left Aug 20");
+    expect(
+      texts(
+        enrollmentDateParts(
+          { ...live, enrolled_on: "2026-09-03", billing_start_on: null, leaving_on: "2026-09-30" },
+          2026,
+        ),
+      ),
+    ).toBe("Joined Sep 3 · Leaving on Sep 30");
+  });
+
+  it("leaves the line out when nothing was recorded", () => {
+    expect(enrollmentDateParts({ ...live, enrolled_on: null, billing_start_on: null }, 2026)).toEqual(
+      [],
+    );
+  });
+
+  it("sorts ended classes last and keeps the rest in order", () => {
+    const rows = [
+      { id: "a", status: "cancelled", ended_on: null },
+      { id: "b", status: "active", ended_on: null },
+      { id: "c", status: "paused", ended_on: null },
+    ];
+    expect(enrollmentsEndedLast(rows).map((r) => r.id)).toEqual(["b", "c", "a"]);
+  });
+
+  it("Family since is the earliest joined month, left classes included", () => {
+    const student = (days: (string | null)[]) =>
+      ({
+        student_id: "s",
+        name: "Kid",
+        status: "active",
+        enrollments: days.map((d) => ({ enrolled_on: d })),
+      }) as unknown as FamilyStudent;
+    expect(familySinceLabel([student(["2026-09-03", null]), student(["2025-03-02"])])).toBe(
+      "Mar 2025",
+    );
+    expect(familySinceLabel([student([null])])).toBeNull();
+  });
+});

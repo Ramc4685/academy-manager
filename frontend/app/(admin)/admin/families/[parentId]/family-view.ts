@@ -367,3 +367,70 @@ export function chargeFailureMessage(result: ChargeAutopayResponse): string | nu
   return CHARGE_NOT_ATTEMPTED[code] ?? describeCardDeclineCode(code);
 }
 
+
+// --- Enrollment dates (joined, billing from, left, leaving) ------------------
+
+const ENDED_STATUSES = new Set(["cancelled", "withdrawn", "dropped", "deleted"]);
+
+/** A class the child has left: an ended status or an end day on the row. */
+export function isEnrollmentEnded(e: Pick<FamilyEnrollment, "status" | "ended_on">): boolean {
+  return ENDED_STATUSES.has(e.status) || Boolean(e.ended_on);
+}
+
+/** "Sep 3", or "Sep 3, 2025" when the day is not in `currentYear`. */
+export function dayLabel(iso: string, currentYear: number): string | null {
+  const short = shortDate(iso);
+  if (!short) return null;
+  const year = Number(iso.slice(0, 4));
+  return year === currentYear ? short : `${short}, ${year}`;
+}
+
+export interface EnrollmentDatePart {
+  label: string;
+  iso: string;
+  text: string;
+}
+
+/**
+ * The muted line under a class: "Joined Sep 3 · Billing from Oct 1", only
+ * "Joined" when both are the same day, "Joined … · Left …" once ended, plus
+ * "Leaving on …" for a scheduled drop. Dates never recorded are left out.
+ */
+export function enrollmentDateParts(
+  e: Pick<
+    FamilyEnrollment,
+    "status" | "enrolled_on" | "billing_start_on" | "ended_on" | "leaving_on"
+  >,
+  currentYear: number,
+): EnrollmentDatePart[] {
+  const part = (label: string, iso: string | null | undefined): EnrollmentDatePart[] => {
+    const text = iso ? dayLabel(iso, currentYear) : null;
+    return iso && text ? [{ label, iso: iso.slice(0, 10), text }] : [];
+  };
+  const joined = part("Joined", e.enrolled_on);
+  if (isEnrollmentEnded(e)) return [...joined, ...part("Left", e.ended_on)];
+  const billing =
+    e.billing_start_on && e.billing_start_on.slice(0, 10) !== e.enrolled_on?.slice(0, 10)
+      ? part("Billing from", e.billing_start_on)
+      : [];
+  return [...joined, ...billing, ...part("Leaving on", e.leaving_on)];
+}
+
+/** Live classes first, ended ones last; otherwise the server's order. */
+export function enrollmentsEndedLast<T extends Pick<FamilyEnrollment, "status" | "ended_on">>(
+  enrollments: readonly T[],
+): T[] {
+  return [
+    ...enrollments.filter((e) => !isEnrollmentEnded(e)),
+    ...enrollments.filter((e) => isEnrollmentEnded(e)),
+  ];
+}
+
+/** "Sep 2025" from the earliest joined day across every class, left ones included. */
+export function familySinceLabel(students: readonly FamilyStudent[]): string | null {
+  const days = students
+    .flatMap((s) => s.enrollments.map((e) => e.enrolled_on?.slice(0, 10)))
+    .filter((d): d is string => Boolean(d && /^\d{4}-\d{2}-\d{2}$/.test(d)))
+    .sort();
+  return days.length ? periodLabel(days[0].slice(0, 7)) : null;
+}
