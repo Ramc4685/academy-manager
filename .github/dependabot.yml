@@ -54,6 +54,11 @@ updates:
     commit-message:
       prefix: build
       include: scope
+    # The Python minor is a runtime change: CI, ruff and mypy all pin 3.12
+    # (see #1255). Upgrade Python in one deliberate PR, not via Dependabot.
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     groups:
       docker-deps:
         patterns: ["*"]
