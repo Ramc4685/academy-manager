@@ -13,7 +13,10 @@ is never committed).
 A payment is a candidate when it succeeded, carries a first-month snapshot, and
 no allocation spends it. Each candidate is mapped to its enrollment through the
 registration application (``payment_id`` or a superseded attempt) or an
-activated waitlist hold (``checkout_payment_id``). A row is ``apply`` only
+activated waitlist hold (``checkout_payment_id``); when neither exists (production
+keeps no row for an approved application) it falls back to the family's active
+enrollment that started in the paid month with that month marked paid at
+registration, preferring the class paid for. A row is ``apply`` only
 when all of these hold; anything else is ``review`` with the reasons listed:
 
 - exactly one enrollment, which exists and is billed monthly
@@ -50,7 +53,9 @@ import asyncio
 import csv
 import os
 import sys
+from datetime import UTC
 from typing import Any
+from zoneinfo import ZoneInfo
 
 _REPO_ROOT = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -148,6 +153,60 @@ async def _settled_allocation(db: Any, academy_id: str, payment_id: str) -> bool
     )
 
 
+def _month_in(instant: Any, timezone_name: str) -> str:
+    """The month of a stored instant in the quote's own zone; Mongo hands
+    back naive UTC."""
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=UTC)
+    return str(instant.astimezone(ZoneInfo(timezone_name)).strftime("%Y-%m"))
+
+
+async def _start_month_refs(
+    db: Any, academy_id: str, pay: dict[str, Any], period: str, timezone_name: str
+) -> list[dict[str, str]]:
+    """Approval leaves no application row behind in production, so fall back to
+    the family's enrollments that started in the paid month and had that month
+    marked paid (``skip_periods``) at registration. The class paid for wins;
+    a lone match in another class means the child was moved after checkout."""
+    parent_id = str(pay.get("parent_id") or "")
+    if not parent_id or not period:
+        return []
+    student_ids = [
+        str(st["student_id"])
+        async for st in db["students"].find(
+            {"academy_id": academy_id, "parent_id": parent_id}, {"student_id": 1}
+        )
+    ]
+    matches = [
+        e
+        async for e in db["enrollments"].find(
+            {
+                "academy_id": academy_id,
+                "status": "active",
+                "skip_periods": period,
+                "$or": [{"parent_id": parent_id}, {"student_id": {"$in": student_ids}}],
+            }
+        )
+        if e.get("created_at") and _month_in(e["created_at"], timezone_name) == period
+    ]
+    same_class = [e for e in matches if e.get("session_id") == pay.get("session_id")]
+    chosen = same_class if len(same_class) == 1 else matches
+    return [
+        {
+            "enrollment_id": str(e["enrollment_id"]),
+            "student_id": str(e.get("student_id") or ""),
+            "parent_id": str(e.get("parent_id") or parent_id),
+            "via": "start month marked paid"
+            + (
+                ""
+                if e.get("session_id") == pay.get("session_id")
+                else " (class changed after checkout)"
+            ),
+        }
+        for e in chosen
+    ]
+
+
 async def _row(db: Any, academy_id: str, pay: dict[str, Any]) -> dict[str, str] | None:
     """One proposal, or None when the payment is already in the ledger."""
     pid = str(pay["payment_id"])
@@ -185,6 +244,10 @@ async def _row(db: Any, academy_id: str, pay: dict[str, Any]) -> dict[str, str] 
         reasons.append("zero amount")
 
     refs = await _enrollment_refs(db, academy_id, pid)
+    if not any(r.get("enrollment_id") for r in refs):
+        refs += await _start_month_refs(
+            db, academy_id, pay, period, str((snapshot or {}).get("timezone") or "UTC")
+        )
     enrolled = [r for r in refs if r.get("enrollment_id")]
     ref = enrolled[0] if len(enrolled) == 1 else {}
     if not enrolled:
