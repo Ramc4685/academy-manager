@@ -193,8 +193,14 @@ export function AddToRosterDialog({
       overline="Roster"
     >
       {error && <DialogError message={error} />}
-      {billingMode === "record_payment" && quoteQuery.isError && (
-        <DialogError message="Could not work out the first month's price. Try again, or send a payment link." />
+      {(quoteQuery.error as ApiError | null)?.code === "Billing.NoClassesScheduled" ? (
+        // Retrying cannot help: the schedule has nothing on it, so show why.
+        <DialogError message={(quoteQuery.error as ApiError).message} />
+      ) : (
+        billingMode === "record_payment" &&
+        quoteQuery.isError && (
+          <DialogError message="Could not work out the first month's price. Try again, or send a payment link." />
+        )
       )}
       {quoteQuery.data && (
         <p className="mb-3 rounded-md bg-blue-50 p-2 text-sm text-blue-800 dark:bg-blue-950 dark:text-blue-200">

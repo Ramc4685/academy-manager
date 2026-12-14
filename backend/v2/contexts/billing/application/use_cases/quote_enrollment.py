@@ -19,12 +19,17 @@ from backend.v2.contexts.billing.application.ports import (
     SessionLoader,
     SnapshotWriter,
 )
-from backend.v2.contexts.billing.domain.errors import PaymentNotFound, PriceChangeInFlight
+from backend.v2.contexts.billing.domain.errors import (
+    NoClassesScheduled,
+    PaymentNotFound,
+    PriceChangeInFlight,
+)
 from backend.v2.contexts.billing.domain.plan_price_change import next_period
 from backend.v2.contexts.billing.domain.proration import (
     BillingCalculationSnapshot,
     BillingPeriod,
     FirstMonthProrationPolicy,
+    is_eligible_class,
 )
 from backend.v2.shared.time import AcademyTimezoneReader, resolve_session_timezone
 
@@ -51,6 +56,10 @@ class QuoteEnrollmentCommand:
     #: amount staff collect at the desk must match the invoice to the cent.
     count_from_billing_start: bool = False
 
+
+#: How many months past the quoted one a class's next class may be and still
+#: register now. The quoted month is $0; later months are left to the monthly run.
+_START_LOOKAHEAD_MONTHS = 12
 
 #: Tries at a quote that keeps overlapping an owner's plan price change edit.
 #: An edit holds a change for well under a second, so a short wait is enough.
@@ -101,6 +110,8 @@ class QuoteEnrollment:
             timezone_name=timezone_name,
         )
         occ_list = await self._occurrences.list_for_session(session_doc, period)
+        if not any(is_eligible_class(occurrence, period) for occurrence in occ_list):
+            await self._require_classes_ahead(session_doc, period)
 
         def _quote(monthly_price_cents: int) -> BillingCalculationSnapshot:
             return FirstMonthProrationPolicy().quote(
@@ -159,6 +170,34 @@ class QuoteEnrollment:
         raise PriceChangeInFlight(
             "Prices for this class are being updated. Try again in a moment.",
             session_id=cmd.session_id,
+        )
+
+    async def _require_classes_ahead(
+        self, session_doc: dict[str, Any], period: BillingPeriod
+    ) -> None:
+        """Refuse a month with no classes unless a later month has one.
+
+        Zero classes priced as $0, and checkout then marked the month settled:
+        a free month whenever the schedule had nothing on it (2026-09-01). A
+        class that starts later, or a month of holidays, has classes ahead and
+        keeps its $0 quote. A schedule with nothing ahead is one staff have to
+        fix, so nothing is stored and checkout cannot go ahead. (A month whose
+        classes are all behind the start, such as a late signup or a one-off
+        class inside the cutoff, still quotes $0: its schedule is fine.)
+        """
+        label = period.label
+        for _ in range(_START_LOOKAHEAD_MONTHS):
+            label = next_period(label)
+            ahead = BillingPeriod.from_label(label, timezone_name=period.timezone)
+            occurrences = await self._occurrences.list_for_session(session_doc, ahead)
+            if any(is_eligible_class(occurrence, ahead) for occurrence in occurrences):
+                return
+        month = period.start_at.strftime("%B %Y")
+        raise NoClassesScheduled(
+            f"This class has no upcoming sessions scheduled in {month} or later. "
+            "Fix the class schedule before families register.",
+            session_id=str(session_doc.get("session_id") or session_doc.get("_id") or ""),
+            billing_period_label=period.label,
         )
 
     async def _session_timezone(self, session_doc: dict[str, Any]) -> str:
