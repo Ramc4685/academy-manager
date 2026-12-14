@@ -127,7 +127,7 @@ test("checkout start still masks gateway detail", () => {
 
 test("a class with no schedule shows parent copy, never the staff instruction", () => {
   const err = apiError(
-    "This class has no sessions scheduled in September 2026 or later. Fix the class schedule before families register.",
+    "This class has no upcoming sessions scheduled in September 2026 or later. Fix the class schedule before families register.",
     { code: "Billing.NoClassesScheduled", status: 409 },
   );
   const message = toCheckoutStartMessage(err, FALLBACK);

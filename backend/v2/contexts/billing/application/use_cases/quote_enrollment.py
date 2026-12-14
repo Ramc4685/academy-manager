@@ -57,8 +57,8 @@ class QuoteEnrollmentCommand:
     count_from_billing_start: bool = False
 
 
-#: How many months past the quoted one a class may start and still register now.
-#: Its quoted month is $0 and the monthly run bills it from its first month.
+#: How many months past the quoted one a class's next class may be and still
+#: register now. The quoted month is $0; later months are left to the monthly run.
 _START_LOOKAHEAD_MONTHS = 12
 
 #: Tries at a quote that keeps overlapping an owner's plan price change edit.
@@ -175,14 +175,15 @@ class QuoteEnrollment:
     async def _require_classes_ahead(
         self, session_doc: dict[str, Any], period: BillingPeriod
     ) -> None:
-        """Refuse a month with no classes unless the class starts in a later month.
+        """Refuse a month with no classes unless a later month has one.
 
         Zero classes priced as $0, and checkout then marked the month settled:
         a free month whenever the schedule had nothing on it (2026-09-01). A
-        class that starts later, or a month made entirely of holidays, has
-        classes ahead and keeps its $0 quote, because there is nothing to bill
-        yet. A schedule with nothing ahead at all is a schedule staff have to
-        fix, so nothing is stored and checkout cannot go ahead.
+        class that starts later, or a month of holidays, has classes ahead and
+        keeps its $0 quote. A schedule with nothing ahead is one staff have to
+        fix, so nothing is stored and checkout cannot go ahead. (A month whose
+        classes are all behind the start, such as a late signup or a one-off
+        class inside the cutoff, still quotes $0: its schedule is fine.)
         """
         label = period.label
         for _ in range(_START_LOOKAHEAD_MONTHS):
@@ -193,7 +194,7 @@ class QuoteEnrollment:
                 return
         month = period.start_at.strftime("%B %Y")
         raise NoClassesScheduled(
-            f"This class has no sessions scheduled in {month} or later. "
+            f"This class has no upcoming sessions scheduled in {month} or later. "
             "Fix the class schedule before families register.",
             session_id=str(session_doc.get("session_id") or session_doc.get("_id") or ""),
             billing_period_label=period.label,
