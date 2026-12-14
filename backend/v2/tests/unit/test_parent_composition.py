@@ -2871,8 +2871,8 @@ def _catalog_session_meeting_soon() -> dict[str, Any]:
 
     The catalog still filters on `datetime.now(UTC)`, so the session has to
     meet in the next 30 days for real, even though the quote is priced against
-    a pinned month-end instant. Its single class is nowhere near the pinned
-    period, so the quote has zero eligible classes and takes the $0 branch.
+    a pinned month-end instant. Its one-off class is nowhere near the pinned
+    period; callers add a schedule for the quote to price.
     """
     from datetime import timedelta
 
@@ -2913,7 +2913,28 @@ async def test_zero_quote_period_is_stamped_in_the_session_timezone(
     await db["onboarding_applications"].insert_one(
         _checkout_ready_application(_MONTH_END_EVENING_CHICAGO, status="DRAFT")
     )
-    await db["sessions"].insert_one(_catalog_session_meeting_soon())
+    # A weekly class whose local August is all holidays: a real $0 month with
+    # classes after it. (A class with nothing scheduled ahead is refused.)
+    await db["sessions"].insert_one(
+        {
+            **_catalog_session_meeting_soon(),
+            "days_of_week": ["Mon"],
+            "start_time": "18:00",
+            "end_time": "19:00",
+        }
+    )
+    await db["session_occurrence_overrides"].insert_many(
+        [
+            {
+                "academy_id": "acad",
+                "session_id": "sess-1",
+                "occurrence_id": f"sess-1:2027-08-{day:02d}:18:00",
+                "status": "holiday",
+                "is_billable": False,
+            }
+            for day in (2, 9, 16, 23, 30)
+        ]
+    )
 
     class _RefusingStripe:
         def __init__(self) -> None:
