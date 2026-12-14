@@ -1692,8 +1692,9 @@ def _tuition_line_description(period: str, snapshot: BillingCalculationSnapshot 
     (#730). Two families paying $70 for the same five dates must not read two
     different explanations of what the $70 bought.
 
-    ``snapshot is None`` is only the prior-consumed month, whose tuition was
-    charged (and described) in an earlier run and is billed at zero here.
+    ``snapshot is None`` is the prior-consumed month, whose tuition was
+    charged (and described) in an earlier run and is billed at zero here, or a
+    first month with no class scheduled, which is left unpriced.
     """
     if snapshot is None:
         return f"Monthly tuition {period}"
@@ -1933,6 +1934,7 @@ async def resolve_monthly_charge(
     per-meeting rule, and the ``billing_calculation_snapshots`` row that later
     withdrawal and cancellation credits are measured against. Resolving a period
     STAMPS that snapshot, so call it only for a charge you are about to write.
+    A first month with no class scheduled stamps nothing and prices at zero.
     """
     # The class fee FOR THIS MONTH: the stored fee, unless the owner scheduled
     # a plan price change that covers this class and month (PR 26). With no
@@ -2014,6 +2016,10 @@ async def resolve_monthly_charge(
             "billing_period_label": period,
             "status": "CONSUMED",
             "calculation_type": "FIRST_MONTH_PRORATION",
+            # A 0/0 row priced a month with no classes on it. Older runs froze
+            # one; replaying it kept the month at $0 after staff fixed the
+            # schedule, so it is not a price.
+            "proration_ratio": {"$ne": "0/0"},
         }
     )
     if prior_consumed is not None:
@@ -2031,6 +2037,11 @@ async def resolve_monthly_charge(
         # of reading the month as paid: with first-month billing at creation
         # this is no longer a near-unreachable path.
         return _frozen_first_month_charge(prior_consumed, period=period, policy=policy, mdc=mdc)
+
+    if not any(is_eligible_class(occ, billing_period) for occ in occurrences):
+        # Nothing scheduled this month: leave it unpriced and unfrozen, so the
+        # run (or "Bill this month") prices it once the schedule is fixed.
+        return (0, 0, 0, None, None, _tuition_line_description(period, None))
 
     # First-month proration. Net is prorated AFTER the discount (the proration
     # policy already subtracts discount_cents before prorating); gross is the same
