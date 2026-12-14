@@ -2014,6 +2014,10 @@ async def resolve_monthly_charge(
             "billing_period_label": period,
             "status": "CONSUMED",
             "calculation_type": "FIRST_MONTH_PRORATION",
+            # A 0/0 row priced a month with no classes on it. Older runs froze
+            # one; replaying it kept the month at $0 after staff fixed the
+            # schedule, so it is not a price.
+            "proration_ratio": {"$ne": "0/0"},
         }
     )
     if prior_consumed is not None:
@@ -2031,6 +2035,11 @@ async def resolve_monthly_charge(
         # of reading the month as paid: with first-month billing at creation
         # this is no longer a near-unreachable path.
         return _frozen_first_month_charge(prior_consumed, period=period, policy=policy, mdc=mdc)
+
+    if not any(is_eligible_class(occ, billing_period) for occ in occurrences):
+        # Nothing scheduled this month: leave it unpriced and unfrozen, so the
+        # run (or "Bill this month") prices it once the schedule is fixed.
+        return (0, 0, 0, None, None, _tuition_line_description(period, None))
 
     # First-month proration. Net is prorated AFTER the discount (the proration
     # policy already subtracts discount_cents before prorating); gross is the same
