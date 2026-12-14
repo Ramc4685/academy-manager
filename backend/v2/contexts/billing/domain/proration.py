@@ -215,7 +215,7 @@ class FirstMonthProrationPolicy:
         eligible = [
             occurrence
             for occurrence in sorted(occurrences, key=lambda o: o.occurrence_id)
-            if self._is_eligible(occurrence, period)
+            if is_eligible_class(occurrence, period)
         ]
         included: list[str] = []
         excluded: dict[str, str] = {}
@@ -271,10 +271,6 @@ class FirstMonthProrationPolicy:
             calculated_at=calculated_at,
             calculated_by=calculated_by,
         )
-
-    @staticmethod
-    def _is_eligible(occurrence: ClassOccurrence, period: BillingPeriod) -> bool:
-        return is_eligible_class(occurrence, period)
 
 
 def is_eligible_class(occurrence: ClassOccurrence, period: BillingPeriod) -> bool:
@@ -448,11 +444,7 @@ def remaining_share_cents(
     the move against a per-class rate the family was never charged and leave
     the enrollment under- or over-paid after the move.
     """
-    eligible = [
-        occurrence
-        for occurrence in occurrences
-        if FirstMonthProrationPolicy._is_eligible(occurrence, period)
-    ]
+    eligible = [occurrence for occurrence in occurrences if is_eligible_class(occurrence, period)]
     total = len(eligible)
     remaining = sum(1 for occurrence in eligible if occurrence.start_at >= effective_at)
     net_price = max(monthly_price_cents - max(discount_cents, 0), 0)

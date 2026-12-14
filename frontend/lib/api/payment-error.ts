@@ -51,9 +51,9 @@ const CODE_MESSAGES: Record<string, string> = {
   // from the generic 409 because retrying immediately will not help.
   "Billing.InvoicePayLinkUnavailable":
     "We couldn't start this payment right now. Please try again later, or contact the academy.",
+  "Billing.NoClassesScheduled": CLASS_NOT_SCHEDULED,
   // The class has no monthly fee set, so there is no monthly charge to put
   // on autopay. Retrying will not help; the academy has to price the class.
-  "Billing.NoClassesScheduled": CLASS_NOT_SCHEDULED,
   "Billing.AutopayClassUnpriced":
     "This class doesn't have a monthly fee set yet, so autopay can't be started. Please contact the academy.",
 };

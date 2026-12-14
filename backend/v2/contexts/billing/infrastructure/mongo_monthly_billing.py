@@ -58,6 +58,7 @@ from backend.v2.contexts.billing.domain.proration import (
     ClassOccurrence,
     FirstMonthProrationPolicy,
     billable_classes_per_period,
+    is_eligible_class,
     schedule_signature,
     snapshot_charge_denominator,
     snapshot_classes_charged,
@@ -3054,7 +3055,7 @@ def _build_monthly_tuition_snapshot(
     eligible = [
         occ
         for occ in sorted(occurrences, key=lambda o: o.occurrence_id)
-        if FirstMonthProrationPolicy._is_eligible(occ, billing_period)
+        if is_eligible_class(occ, billing_period)
     ]
     snapshot_id = str(new_ulid())
     included = [occ.occurrence_id for occ in eligible]
