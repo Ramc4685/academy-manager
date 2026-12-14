@@ -30,7 +30,7 @@ import {
   type RegistrationWaiver,
 } from "@/lib/api/parent";
 import type { ApiError } from "@/lib/api/client";
-import { toCheckoutStartMessage } from "@/lib/api/payment-error";
+import { CLASS_NOT_SCHEDULED, toCheckoutStartMessage } from "@/lib/api/payment-error";
 import {
   formatAcademyMoment,
   formatSessionOccurrence,
@@ -374,6 +374,9 @@ export default function OnboardingStepperPage() {
             academyTimezone={academyTimezone}
             quote={quoteQuery.data}
             quoteLoading={quoteQuery.isLoading}
+            classNotScheduled={
+              (quoteQuery.error as ApiError | null)?.code === "Billing.NoClassesScheduled"
+            }
             onCheckout={() => void goToCheckout()}
             onBack={() => setStep("parent")}
             saving={saving}
@@ -1061,6 +1064,7 @@ function ReviewStep({
   academyTimezone,
   quote,
   quoteLoading,
+  classNotScheduled,
   onCheckout,
   onBack,
   saving,
@@ -1072,6 +1076,7 @@ function ReviewStep({
   academyTimezone: string | null;
   quote?: EnrollmentQuote;
   quoteLoading: boolean;
+  classNotScheduled: boolean;
   onCheckout: () => void;
   onBack: () => void;
   saving: boolean;
@@ -1096,7 +1101,11 @@ function ReviewStep({
             {classLevelNote(selectedSession.title, app.child_profile.skill_level)}
           </li>
         )}
-        {quote ? (
+        {classNotScheduled ? (
+          <li role="alert" data-testid="onboarding-class-not-scheduled">
+            {CLASS_NOT_SCHEDULED}
+          </li>
+        ) : quote ? (
           reviewPriceLines(quote).map((line) => <li key={line}>{line}</li>)
         ) : (
           <li>
@@ -1127,7 +1136,13 @@ function ReviewStep({
         */}
         <Button
           onClick={onCheckout}
-          disabled={saving || quoteLoading || !app.waiver_accepted || !app.selected_session_id}
+          disabled={
+            saving ||
+            quoteLoading ||
+            classNotScheduled ||
+            !app.waiver_accepted ||
+            !app.selected_session_id
+          }
           variant="primary"
           full
           data-testid="checkout-button"

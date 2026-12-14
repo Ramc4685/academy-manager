@@ -11,7 +11,7 @@ from backend.v2.contexts.billing.application.use_cases.quote_enrollment import (
     QuoteEnrollment,
     QuoteEnrollmentCommand,
 )
-from backend.v2.contexts.billing.domain.errors import PaymentNotFound
+from backend.v2.contexts.billing.domain.errors import NoClassesScheduled, PaymentNotFound
 from backend.v2.contexts.billing.domain.proration import (
     BillingCalculationSnapshot,
     BillingPeriod,
@@ -112,6 +112,19 @@ def _make_occurrences(days: list[int]) -> list[ClassOccurrence]:
     ]
 
 
+#: A class in a later month. Tests about labels and zones quote a month with
+#: nothing in it; this keeps them clear of the no-classes-scheduled guard.
+_CLASS_AHEAD = ClassOccurrence(
+    occurrence_id="sess-1:2027-03-01:18:00",
+    session_id="sess-1",
+    start_at=datetime(2027, 3, 2, 0, 0, tzinfo=UTC),
+    end_at=datetime(2027, 3, 2, 1, 0, tzinfo=UTC),
+    status="scheduled",
+    is_billable=True,
+    timezone="America/Chicago",
+)
+
+
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
@@ -204,7 +217,7 @@ async def test_quote_enrollment_uses_session_timezone() -> None:
     session_doc = {**_SESSION_DOC, "timezone": "America/New_York"}
     sessions = _FakeSessionLoader(session_doc)
     snapshots = _FakeSnapshotWriter()
-    occurrences_catalog = _FakeOccurrenceCatalog([])
+    occurrences_catalog = _FakeOccurrenceCatalog([_CLASS_AHEAD])
 
     uc = QuoteEnrollment(
         sessions=sessions,
@@ -224,10 +237,10 @@ async def test_quote_enrollment_uses_session_timezone() -> None:
 
 @pytest.mark.asyncio
 async def test_quote_enrollment_zero_classes_yields_zero_amount() -> None:
-    """Empty occurrence list → final_amount_cents is 0, snapshot still stored."""
+    """No class this month but one ahead → $0, snapshot still stored."""
     sessions = _FakeSessionLoader(_SESSION_DOC)
     snapshots = _FakeSnapshotWriter()
-    occurrences_catalog = _FakeOccurrenceCatalog([])
+    occurrences_catalog = _FakeOccurrenceCatalog([_CLASS_AHEAD])
 
     uc = QuoteEnrollment(
         sessions=sessions,
@@ -333,7 +346,7 @@ async def test_month_end_evening_quote_keeps_utc_month_for_a_utc_session() -> No
     """The local-month rule is a no-op for a session that really is on UTC."""
     sessions = _FakeSessionLoader({**_SESSION_DOC, "timezone": "UTC"})
     snapshots = _FakeSnapshotWriter()
-    occurrences_catalog = _FakeOccurrenceCatalog([])
+    occurrences_catalog = _FakeOccurrenceCatalog([_CLASS_AHEAD])
 
     uc = QuoteEnrollment(
         sessions=sessions,
@@ -357,7 +370,7 @@ async def test_naive_billing_start_is_read_as_a_utc_instant() -> None:
     """Mongo round-trips drop tzinfo; a naive start must not crash or shift."""
     sessions = _FakeSessionLoader(_SESSION_DOC)  # America/Chicago
     snapshots = _FakeSnapshotWriter()
-    occurrences_catalog = _FakeOccurrenceCatalog([])
+    occurrences_catalog = _FakeOccurrenceCatalog([_CLASS_AHEAD])
 
     uc = QuoteEnrollment(
         sessions=sessions,
@@ -457,7 +470,7 @@ async def test_explicit_start_date_is_unchanged_for_a_chicago_session() -> None:
     """The same start date on a Chicago session keeps its pre-existing bounds."""
     sessions = _FakeSessionLoader(_SESSION_DOC)  # America/Chicago
     snapshots = _FakeSnapshotWriter()
-    occurrences_catalog = _FakeOccurrenceCatalog([])
+    occurrences_catalog = _FakeOccurrenceCatalog([_CLASS_AHEAD])
 
     uc = QuoteEnrollment(
         sessions=sessions,
@@ -569,3 +582,27 @@ async def test_session_zone_skips_the_academy_lookup() -> None:
     )
     assert result.billing_period_start.astimezone(UTC) == datetime(2026, 8, 1, 5, 0, tzinfo=UTC)
     assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_no_classes_this_month_or_ahead_is_refused_and_stores_nothing() -> None:
+    """2026-09-01: an empty schedule priced as a free month. It must refuse."""
+    snapshots = _FakeSnapshotWriter()
+    uc = QuoteEnrollment(
+        sessions=_FakeSessionLoader(_SESSION_DOC),
+        snapshots=snapshots,
+        occurrences=_FakeOccurrenceCatalog(_make_occurrences([4, 11])),  # May only
+        clock=lambda: datetime(2026, 9, 1, 16, 0, tzinfo=UTC),
+    )
+
+    with pytest.raises(NoClassesScheduled) as refused:
+        await uc.execute(
+            QuoteEnrollmentCommand(
+                session_id="sess-1",
+                billing_start_at=datetime(2026, 9, 1, 16, 0, tzinfo=UTC),
+                calculated_by="parent-1",
+            )
+        )
+
+    assert refused.value.details == {"session_id": "sess-1", "billing_period_label": "2026-09"}
+    assert snapshots.stored == []

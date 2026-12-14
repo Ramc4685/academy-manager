@@ -24,6 +24,13 @@ export const BILLING_PORTAL_OPEN_FAILED =
 const ACADEMY_PAYMENTS_NOT_READY =
   "Online payments aren't fully set up for your academy yet. Please try again later or contact the academy.";
 
+/**
+ * A class with nothing on its schedule cannot be priced. The backend message is
+ * written for staff ("fix the class schedule"), so parents get this instead.
+ */
+export const CLASS_NOT_SCHEDULED =
+  "Registration for this class isn't open yet because its class dates haven't been set. Please contact the academy, or choose another class.";
+
 /** Stable backend error codes (DomainError.code via ApiError.code). */
 const CODE_MESSAGES: Record<string, string> = {
   // Server-side redirect allowlist rejection — a configuration problem the
@@ -46,6 +53,7 @@ const CODE_MESSAGES: Record<string, string> = {
     "We couldn't start this payment right now. Please try again later, or contact the academy.",
   // The class has no monthly fee set, so there is no monthly charge to put
   // on autopay. Retrying will not help; the academy has to price the class.
+  "Billing.NoClassesScheduled": CLASS_NOT_SCHEDULED,
   "Billing.AutopayClassUnpriced":
     "This class doesn't have a monthly fee set yet, so autopay can't be started. Please contact the academy.",
 };

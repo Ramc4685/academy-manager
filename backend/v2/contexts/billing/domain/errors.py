@@ -327,6 +327,21 @@ class PriceChangeAlreadyCharged(DomainError):
     status_code = 409
 
 
+class NoClassesScheduled(DomainError):
+    """A first-month quote found no class in its month and none in the months after.
+
+    Pricing that as $0 gave families a free month (2026-09-01): checkout
+    skipped payment and approval marked the month as already settled. A class
+    whose first class is in a later month still quotes $0, because there is
+    nothing to bill yet. This is only the "schedule has nothing on it" case,
+    which staff fix on the class schedule. The parent portal shows its own
+    copy for the ``code``.
+    """
+
+    code = "Billing.NoClassesScheduled"
+    status_code = 409
+
+
 class PriceChangeInFlight(DomainError):
     """Plan price change: the owner is editing a change that covers this class right now.
 

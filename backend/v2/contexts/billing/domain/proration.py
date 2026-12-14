@@ -274,14 +274,19 @@ class FirstMonthProrationPolicy:
 
     @staticmethod
     def _is_eligible(occurrence: ClassOccurrence, period: BillingPeriod) -> bool:
-        local_start = occurrence.start_at.astimezone(ZoneInfo(period.timezone))
-        if not (period.start_at <= local_start < period.end_at):
-            return False
-        if occurrence.status == CANCELLED_AFTER_PRICING_STATUS:
-            # In the denominator despite ``is_billable=False``: the month was
-            # priced with this date in it (#671).
-            return True
-        return occurrence.is_billable and occurrence.status in {"scheduled", "completed", "makeup"}
+        return is_eligible_class(occurrence, period)
+
+
+def is_eligible_class(occurrence: ClassOccurrence, period: BillingPeriod) -> bool:
+    """Whether ``occurrence`` counts toward ``period``'s first-month denominator."""
+    local_start = occurrence.start_at.astimezone(ZoneInfo(period.timezone))
+    if not (period.start_at <= local_start < period.end_at):
+        return False
+    if occurrence.status == CANCELLED_AFTER_PRICING_STATUS:
+        # In the denominator despite ``is_billable=False``: the month was
+        # priced with this date in it (#671).
+        return True
+    return occurrence.is_billable and occurrence.status in {"scheduled", "completed", "makeup"}
 
 
 def snapshot_charge_denominator(snapshot: BillingCalculationSnapshot) -> int:

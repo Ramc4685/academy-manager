@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   BILLING_PORTAL_PREREQUISITE,
+  CLASS_NOT_SCHEDULED,
   toCheckoutStartMessage,
   toPaymentErrorMessage,
   toPortalErrorMessage,
@@ -122,4 +123,14 @@ test("checkout start keeps the backend's plain duplicate-registration refusal", 
 test("checkout start still masks gateway detail", () => {
   const err = apiError("Stripe connected account is not ready", { code: "Some.Internal" });
   assert.equal(toCheckoutStartMessage(err, FALLBACK), FALLBACK);
+});
+
+test("a class with no schedule shows parent copy, never the staff instruction", () => {
+  const err = apiError(
+    "This class has no sessions scheduled in September 2026 or later. Fix the class schedule before families register.",
+    { code: "Billing.NoClassesScheduled", status: 409 },
+  );
+  const message = toCheckoutStartMessage(err, FALLBACK);
+  assert.equal(message, CLASS_NOT_SCHEDULED);
+  assert.doesNotMatch(message, /fix the class schedule/i);
 });
