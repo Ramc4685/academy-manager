@@ -717,3 +717,73 @@ async def test_pause_timeline_names_the_review_date_from_event_metadata(db, acad
     assert len(summaries) == 2
     assert summaries[0].endswith("review Oct 15")
     assert summaries[1].endswith("review required")
+
+
+@pytest.mark.asyncio
+async def test_enrollment_dates_read_from_the_rows_as_local_days(db, acad) -> None:
+    await _seed_family(db, acad)
+    # Arjun: enrolled_at plus a billing start. Hannah: legacy enrolled via
+    # created_at only, then withdrawn. A late-evening UTC stamp is the prior
+    # Chicago day.
+    await db["enrollments"].update_one(
+        {"enrollment_id": "e-arjun"},
+        {
+            "$set": {
+                "enrolled_at": datetime(2026, 9, 4, 2, 0, tzinfo=UTC),
+                # end_of_academy_month: the last instant of Sep in Chicago.
+                "pending_cancellation_at": datetime(2026, 10, 1, 4, 59, 59, tzinfo=UTC),
+            }
+        },
+    )
+    await db["student_billing_enrollments"].update_one(
+        {"enrollment_id": "e-arjun"},
+        {"$set": {"billing_start_date": datetime(2026, 10, 1, 5, 0, tzinfo=UTC)}},
+    )
+    await db["enrollments"].update_one(
+        {"enrollment_id": "e-hannah"},
+        {
+            "$set": {
+                "status": "withdrawn",
+                "created_at": datetime(2025, 3, 2, 15, 0, tzinfo=UTC),
+                # withdrawal_date wins over the other end stamps.
+                "withdrawal_date": datetime(2026, 8, 20, 15, 0, tzinfo=UTC),
+                "cancelled_at": datetime(2026, 8, 25, 15, 0, tzinfo=UTC),
+                "ended_at": datetime(2026, 8, 26, 15, 0, tzinfo=UTC),
+            }
+        },
+    )
+
+    view = await _read_model(db).build("p-1")
+
+    assert view is not None
+    AdminFamilyBillingView.model_validate(view)
+    rows = {e["enrollment_id"]: e for s in view["students"] for e in s["enrollments"]}
+    arjun, hannah = rows["e-arjun"], rows["e-hannah"]
+    assert (arjun["enrolled_on"], arjun["billing_start_on"], arjun["ended_on"]) == (
+        "2026-09-03",
+        "2026-10-01",
+        None,
+    )
+    assert arjun["leaving_on"] == "2026-09-30"
+    assert (hannah["enrolled_on"], hannah["billing_start_on"], hannah["ended_on"]) == (
+        "2025-03-02",
+        None,
+        "2026-08-20",
+    )
+
+
+@pytest.mark.asyncio
+async def test_legacy_enrollment_with_no_dates_reads_as_null(db, acad) -> None:
+    await _seed_family(db, acad)
+
+    view = await _read_model(db).build("p-1")
+
+    assert view is not None
+    for student in view["students"]:
+        for e in student["enrollments"]:
+            assert (e["enrolled_on"], e["billing_start_on"], e["ended_on"], e["leaving_on"]) == (
+                None,
+                None,
+                None,
+                None,
+            )

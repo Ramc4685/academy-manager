@@ -154,7 +154,7 @@ class AdminFamilyIndexSummary(_View):
     counts_by_stage: dict[FamilyStageName, int]
     presets: list[AdminFamilyViewPreset]
     #: Families each non-scope preset chip keeps, keyed by preset id
-    #: (``no_card``; ``overdue`` only when money is visible).
+    #: (``no_card``, ``name_missing``; ``overdue`` only when money is visible).
     preset_counts: dict[str, int] = Field(default_factory=dict)
     #: Families left off every scope tile because their enrolled children are
     #: all not billed ("+N not billed" beside the tiles).
@@ -171,6 +171,7 @@ VIEW_PRESETS: tuple[AdminFamilyViewPreset, ...] = (
     AdminFamilyViewPreset(id="left", label="Left", params={"scope": "left"}),
     AdminFamilyViewPreset(id="overdue", label="Overdue", params={"overdue": "true"}, money=True),
     AdminFamilyViewPreset(id="no_card", label="No card", params={"card_on_file": "false"}),
+    AdminFamilyViewPreset(id="name_missing", label="Name missing", params={"name_missing": "true"}),
 )
 
 
@@ -263,7 +264,10 @@ def page_view(
 
 
 def _preset_counts(summary: FamilyIndexSummary, *, money_visible: bool) -> dict[str, int]:
-    counts = {"no_card": summary.no_card_families}
+    counts = {
+        "no_card": summary.no_card_families,
+        "name_missing": summary.name_missing_families,
+    }
     if money_visible:
         # Money derived: a caller who may not see money gets no Overdue count.
         counts["overdue"] = summary.overdue_families

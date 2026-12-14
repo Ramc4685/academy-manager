@@ -2635,3 +2635,63 @@ async def test_pending_list_keeps_a_second_class_for_an_enrolled_child() -> None
     )
 
     assert [row.application_id for row in await review.list_pending()] == ["app-1"]
+
+
+class _FakeCheckoutLedger:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    async def record_first_month(self, **kwargs: object) -> None:
+        self.calls.append(kwargs)
+
+
+@pytest.mark.asyncio
+async def test_approve_records_the_paid_checkout_against_the_new_enrollment() -> None:
+    """2026-12-12: a paid registration's first month reaches the ledger at approval."""
+    app = _application(student_id="student-1").model_copy(
+        update={"payment_id": "pay-1", "superseded_payment_ids": ["pay-0"]}
+    )
+    review = AdminRegistrationReview(
+        apps=InMemoryApplications(app),
+        sessions=InMemorySessions([_session()]),
+        students=InMemoryStudents(),
+        enrollments=InMemoryEnrollments(),
+        waitlist=InMemoryWaitlist(),
+        academy_id=ACADEMY_ID,
+        clock=lambda: NOW,
+    )
+    ledger = _FakeCheckoutLedger()
+    review.set_checkout_ledger(ledger)
+
+    detail = await review.approve(
+        ApproveRegistrationCommand(application_id="app-1", actor_id="admin-1")
+    )
+
+    assert ledger.calls == [
+        {
+            "payment_ids": ["pay-1", "pay-0"],
+            "enrollment_id": detail.enrollment_id,
+            "student_id": "student-1",
+            "parent_id": "parent-1",
+            "actor_id": "admin-1",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_approve_without_a_payment_records_nothing() -> None:
+    review = AdminRegistrationReview(
+        apps=InMemoryApplications(_application(student_id="student-1")),
+        sessions=InMemorySessions([_session()]),
+        students=InMemoryStudents(),
+        enrollments=InMemoryEnrollments(),
+        waitlist=InMemoryWaitlist(),
+        academy_id=ACADEMY_ID,
+        clock=lambda: NOW,
+    )
+    ledger = _FakeCheckoutLedger()
+    review.set_checkout_ledger(ledger)
+
+    await review.approve(ApproveRegistrationCommand(application_id="app-1", actor_id="admin-1"))
+
+    assert ledger.calls == []

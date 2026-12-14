@@ -95,6 +95,38 @@ async function stubOwner(page: Page): Promise<void> {
 }
 
 test.describe("admin billing health", () => {
+  test("lists a family whose bill looks wrong and links to its billing tab", async ({ page }) => {
+    const errors = collectConsoleErrors(page);
+    await stubOwner(page);
+    await page.route("**/api/v2/admin/billing/ledger-integrity", (route) =>
+      fulfillJson(route, {
+        count: 1,
+        rows: [
+          {
+            kind: "unallocated_payment",
+            parent_id: "parent-test-1",
+            reference_id: "pay-test-1",
+            amount_cents: 7000,
+            period: null,
+            at: "2026-12-02T15:00:00Z",
+          },
+        ],
+        truncated: false,
+      }),
+    );
+
+    await page.goto("/admin/billing-health");
+
+    const card = page.getByTestId("ledger-integrity");
+    await expect(card).toBeVisible();
+    await expect(card.getByText("$70.00")).toBeVisible();
+    await expect(page.getByTestId("integrity-pay-test-1")).toHaveAttribute(
+      "href",
+      "/admin/families/parent-test-1?tab=billing",
+    );
+    expect(errors, `Console errors: ${errors.join("\n")}`).toEqual([]);
+  });
+
   test("shows the three tiles, the verdict and nothing about a family", async ({ page }) => {
     const guard = installTenantGuard(page);
     const errors = collectConsoleErrors(page);

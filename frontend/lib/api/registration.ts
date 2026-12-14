@@ -1,12 +1,25 @@
 import { apiFetch } from "./client";
 import type { CurrentUser } from "./me";
 
-export function registerPublicParent(): Promise<CurrentUser> {
+/**
+ * `displayName` is the name Sign in with Apple handed over (first
+ * authorization only, never in the ID token). Forwarding it is what lets the
+ * parent skip typing their name (App Review Guideline 4). Other providers omit
+ * it and the backend reads the token as before.
+ */
+export function registerPublicParent(
+  options: { displayName?: string | null } = {}
+): Promise<CurrentUser> {
   return apiFetch<CurrentUser>("/register/parent", {
     method: "POST",
-    body: "{}",
+    body: JSON.stringify(registerParentBody(options.displayName)),
     dedup: false,
   });
+}
+
+export function registerParentBody(displayName?: string | null): { display_name?: string } {
+  const name = displayName?.trim();
+  return name ? { display_name: name } : {};
 }
 
 /**

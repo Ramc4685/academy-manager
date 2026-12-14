@@ -1060,9 +1060,13 @@ export function listParentWaitlist(): Promise<{ entries: ParentWaitlistEntry[] }
   return apiFetch("/parent/waitlist", { method: "GET" });
 }
 
-export function confirmWaitlistOffer(
-  waitlistId: string,
-): Promise<{ waitlist_id: string; enrollment_id: string }> {
+export function confirmWaitlistOffer(waitlistId: string): Promise<{
+  waitlist_id: string;
+  enrollment_id: string;
+  /** Pay first: set when the seat is held until this invoice is paid. */
+  invoice_id?: string | null;
+  payment_due_by?: string | null;
+}> {
   return apiFetch(`/parent/waitlist/${encodeURIComponent(waitlistId)}/confirm`, {
     method: "POST",
   });

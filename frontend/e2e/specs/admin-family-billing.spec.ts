@@ -60,6 +60,8 @@ const FAMILY = {
           autopay_status: "paused",
           recurring_discount: null,
           resume_on: "2026-10-01",
+          enrolled_on: "2025-03-02",
+          billing_start_on: "2025-03-02",
           actions: ["recurring_discount"],
         },
       ],
@@ -80,7 +82,25 @@ const FAMILY = {
           autopay_status: "active",
           recurring_discount: null,
           resume_on: null,
+          enrolled_on: "2026-09-03",
+          billing_start_on: "2026-10-01",
           actions: ["recurring_discount"],
+        },
+        {
+          enrollment_id: "enr-arjun-old",
+          session_id: "sess-tue",
+          session_title: "Tue 5:00 Starters",
+          schedule: "Tue 17:00",
+          status: "withdrawn",
+          monthly_price_cents: 5000,
+          override_price_cents: null,
+          autopay_status: null,
+          recurring_discount: null,
+          resume_on: null,
+          enrolled_on: "2026-01-05",
+          billing_start_on: "2026-02-01",
+          ended_on: "2026-08-20",
+          actions: [],
         },
       ],
     },
@@ -410,6 +430,30 @@ test.describe("Family billing", () => {
     await expect(page.getByTestId("timeline-entry-payment_received")).toContainText(
       "$60 received",
     );
+    expect(errors, `App console errors: ${errors.join("\n")}`).toEqual([]);
+  });
+
+  test("each class shows when the child joined, started billing and left", async ({ page }) => {
+    const { errors } = await setup(page, { owner: true });
+    await expect(page.getByTestId("family-header-summary")).toHaveText(
+      "2 students · Family since Mar 2025",
+    );
+    await expect(page.getByTestId("enrollment-dates-enr-arjun")).toHaveText(
+      "Joined Sep 3 · Billing from Oct 1",
+    );
+    await expect(page.getByTestId("enrollment-dates-enr-hannah")).toHaveText("Joined Mar 2, 2025");
+    await expect(page.getByTestId("enrollment-dates-enr-arjun-old")).toHaveText(
+      "Joined Jan 5 · Left Aug 20",
+    );
+    await expect(
+      page.getByTestId("enrollment-dates-enr-arjun").locator("time").first(),
+    ).toHaveAttribute("datetime", "2026-09-03");
+    const old = page.getByTestId("enrollment-row-enr-arjun-old");
+    await expect(old).toContainText("was $50.00/mo");
+    // Ended classes sort after the child's live ones.
+    const rows = page.locator('[data-testid^="enrollment-row-enr-arjun"]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.last()).toHaveAttribute("data-testid", "enrollment-row-enr-arjun-old");
     expect(errors, `App console errors: ${errors.join("\n")}`).toEqual([]);
   });
 

@@ -82,3 +82,29 @@ def test_certificate_share_reads_share_one_bucket_across_tokens() -> None:
     )
     clock[0] += 61
     assert client.get(f"{CERT_PREFIX}tok0", headers=headers).status_code == 200
+
+
+# --- Academy directory (academy picker): 60 per client IP per minute ---------
+
+DIRECTORY_URL = "/api/v2/public/directory"
+
+
+def test_directory_is_limited_to_sixty_per_client_ip_per_minute() -> None:
+    clock = [1000.0]
+    app = FastAPI()
+    app.add_middleware(InMemoryRateLimitMiddleware, clock=lambda: clock[0])
+
+    @app.get(DIRECTORY_URL)
+    async def _directory() -> dict[str, list[str]]:
+        return {"items": []}
+
+    client = TestClient(app)
+    headers = {"fly-client-ip": "203.0.113.30"}
+    for _ in range(60):
+        assert client.get(DIRECTORY_URL, headers=headers).status_code == 200
+    blocked = client.get(DIRECTORY_URL, headers=headers)
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) >= 1
+    assert client.get(DIRECTORY_URL, headers={"fly-client-ip": "203.0.113.31"}).status_code == 200
+    clock[0] += 61
+    assert client.get(DIRECTORY_URL, headers=headers).status_code == 200

@@ -120,6 +120,8 @@ def _ids(academy: str) -> dict[str, str]:
         "note_id": f"{academy}-note-1",
         "narrative_id": f"{academy}-narrative-1",
         "follow_up_id": f"{academy}-follow-up-1",
+        # Pay-first seat hold: unseeded, like the pathway ids above.
+        "hold_id": f"{academy}-hold-1",
         # Seeded as an approved trial request with an assigned date (L3a:
         # POST /admin/self-service/trials/{request_id}/outcome and
         # POST /coach/trials/{request_id}/outcome hit a real B row). Makeup

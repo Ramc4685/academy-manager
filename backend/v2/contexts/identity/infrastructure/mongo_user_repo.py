@@ -51,6 +51,7 @@ from backend.v2.contexts.identity.domain.models import (
     User,
     normalize_email,
 )
+from backend.v2.contexts.identity.domain.parent_name import clean_parent_name, real_parent_name
 from backend.v2.contexts.identity.infrastructure.firebase_admin_adapter import (
     get_firebase_admin_adapter,
 )
@@ -236,6 +237,7 @@ class MongoUserRepository:
         display_name: str,
         firebase_uid: str,
         academy_id: str,
+        email_confirmed: bool = False,
     ) -> User:
         """Insert or update the parent ``User`` row for ``(email, firebase_uid)``.
 
@@ -254,11 +256,20 @@ class MongoUserRepository:
         if existing:
             roles = set(self._to_domain(existing).roles)
             roles.add("parent")
+            # Never clear or move an existing confirmation stamp.
+            confirm_stamp: dict[str, object] = (
+                {"email_confirmed_at": now}
+                if email_confirmed and not isinstance(existing.get("email_confirmed_at"), datetime)
+                else {}
+            )
+            # Only fill a blank or email-only name: a real name (staff-entered
+            # or captured earlier) is never overwritten by a later sign-up.
+            stored_name = real_parent_name(existing.get("display_name"), existing.get("email"))
             await self.collection.update_one(
                 {"_id": existing["_id"]},
                 {
                     "$set": {
-                        "display_name": display_name,
+                        **confirm_stamp,
                         "roles": sorted(roles),
                         "role": existing.get("role") or "parent",
                         "auth_provider": existing.get("auth_provider") or "firebase",
@@ -270,6 +281,12 @@ class MongoUserRepository:
                     }
                 },
             )
+            if not stored_name:
+                # Compare-and-set: a staff name edit landing after the read wins.
+                await self.collection.update_one(
+                    {"_id": existing["_id"], "display_name": existing.get("display_name")},
+                    {"$set": {"display_name": display_name}},
+                )
             updated = await self.collection.find_one({"_id": existing["_id"]})
             assert updated is not None
             return self._to_domain(updated)
@@ -290,6 +307,8 @@ class MongoUserRepository:
             "created_at": now,
             "updated_at": now,
         }
+        if email_confirmed:
+            doc["email_confirmed_at"] = now
         result = await self.collection.insert_one(doc)
         doc["_id"] = result.inserted_id
         return self._to_domain(doc)
@@ -1057,6 +1076,8 @@ class MongoUserRepository:
             return None
         set_doc: dict[str, object] = {"updated_at": datetime.now(UTC)}
         email_change: tuple[str, str] | None = None
+        clear_confirmation = False
+        had_confirmation = before.get("email_confirmed_at") is not None
         if command.email is not None:
             email = normalize_email(str(command.email))
             # Only touch Firebase when the address actually moves: the write
@@ -1072,8 +1093,13 @@ class MongoUserRepository:
                 email_change = (auth_uid, email)
             set_doc["email"] = email
             set_doc["normalized_email"] = email
+            # Confirmation belongs to the address the parent confirmed, not the
+            # one staff typed in; a same-address resubmit keeps it.
+            # Unset even when nothing is stored, so a confirm landing between
+            # the read and this write cannot survive the address change.
+            clear_confirmation = not unchanged
         if command.display_name is not None:
-            set_doc["display_name"] = " ".join(command.display_name.split())
+            set_doc["display_name"] = clean_parent_name(command.display_name)
         if command.phone is not None:
             set_doc["phone"] = command.phone.strip() or None
         status_change: str | None = None
@@ -1100,9 +1126,14 @@ class MongoUserRepository:
             for key, value in set_doc.items()
             if key != "updated_at" and before.get(key) != value
         ]
+        if clear_confirmation and had_confirmation:
+            changed.append("email_confirmed_at")
         doc = await self.collection.find_one_and_update(
             {"academy_id": academy_id, **self._id_filter(user_id)},
-            {"$set": set_doc},
+            {
+                "$set": set_doc,
+                **({"$unset": {"email_confirmed_at": ""}} if clear_confirmation else {}),
+            },
             return_document=ReturnDocument.AFTER,
         )
         if doc is None:
@@ -1119,6 +1150,11 @@ class MongoUserRepository:
                             "normalized_email": before.get("normalized_email")
                             or normalize_email(str(before.get("email") or "")),
                             "updated_at": before.get("updated_at", datetime.now(UTC)),
+                            **(
+                                {"email_confirmed_at": before["email_confirmed_at"]}
+                                if clear_confirmation and had_confirmation
+                                else {}
+                            ),
                         }
                     },
                 )

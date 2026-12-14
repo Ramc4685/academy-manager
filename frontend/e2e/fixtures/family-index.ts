@@ -66,6 +66,7 @@ export const FAMILY_PRESETS = [
   { id: "left", label: "Left", params: { scope: "left" }, money: false },
   { id: "overdue", label: "Overdue", params: { overdue: "true" }, money: true },
   { id: "no_card", label: "No card", params: { card_on_file: "false" }, money: false },
+  { id: "name_missing", label: "Name missing", params: { name_missing: "true" }, money: false },
 ];
 
 export interface FamilyIndexStubOptions {
@@ -76,7 +77,7 @@ export interface FamilyIndexStubOptions {
   moneyView?: "amounts" | "flag" | "none";
   tiles?: { active: number; leaving: number; left: number };
   /** The Overdue / No card chip counts; `overdue` is dropped when money is hidden. */
-  presetCounts?: { overdue?: number; no_card?: number };
+  presetCounts?: { overdue?: number; no_card?: number; name_missing?: number };
   warnings?: string[];
   onList?: (request: Request) => void;
 }

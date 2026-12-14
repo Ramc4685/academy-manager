@@ -893,7 +893,7 @@ async def test_process_next_projects_stored_event_and_marks_processed() -> None:
         {
             "id": "evt_async_process",
             "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
 
@@ -1391,7 +1391,7 @@ async def test_failed_stored_event_can_be_retried_later() -> None:
         {
             "id": "evt_async_retry",
             "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
 
@@ -2880,7 +2880,7 @@ async def test_checkout_completed_marks_payment_succeeded_and_emits_event() -> N
         {
             "id": "evt_1",
             "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
     res = await uc.execute(body, "test_signature")
@@ -5236,7 +5236,7 @@ async def test_a_permanently_failing_event_quarantines_instead_of_looping(monkey
         {
             "id": "evt_poisoned",
             "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
     await uc.accept(body, "test_signature")
@@ -5272,7 +5272,7 @@ async def test_a_quarantined_event_stops_consuming_drain_slots(monkeypatch) -> N
         {
             "id": "evt_poisoned",
             "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
     await uc.accept(body, "test_signature")
@@ -5299,7 +5299,7 @@ async def test_a_guard_rejection_still_quarantines_immediately_and_alerts(monkey
             "id": "evt_wrong_mode",
             "type": "checkout.session.completed",
             "livemode": False,
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
     await uc.accept(body, "test_signature")
@@ -5325,7 +5325,7 @@ async def test_a_transient_failure_still_retries_and_recovers(monkeypatch) -> No
         {
             "id": "evt_blip",
             "type": "checkout.session.completed",
-            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1"}},
+            "data": {"object": {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "paid"}},
         }
     ).encode()
     await uc.accept(body, "test_signature")
@@ -5787,3 +5787,57 @@ async def test_fake_gateway_refuses_a_platform_read_of_a_connected_invoice() -> 
         await stripe.retrieve_invoice("in_connect")
     with pytest.raises(StripeResourceNotFound):
         await stripe.retrieve_subscription("in_connect")
+
+
+async def _deliver(uc, event_id: str, event_type: str, obj: dict) -> None:
+    body = json.dumps({"id": event_id, "type": event_type, "data": {"object": obj}}).encode()
+    await uc.accept(body, "test_signature")
+    res = await uc.process_next(processor_id="test-worker")
+    assert res["processed"] is True
+
+
+@pytest.mark.asyncio
+async def test_unsettled_registration_checkout_waits_for_async_payment_succeeded() -> None:
+    """C3: a bank-debit registration checkout completes unpaid; only settlement
+    marks it paid (and starts the registration), exactly once."""
+    repo = FakePaymentRepo()
+    _seed_pending_payment(repo)
+    outbox = FakeOutbox()
+    uc = _build(repo, outbox=outbox)
+    unpaid = {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "unpaid"}
+
+    await _deliver(uc, "evt_cs_done", "checkout.session.completed", unpaid)
+
+    assert repo.by_id["pay-1"].status == "pending"
+    assert repo.by_id["pay-1"].stripe_payment_intent_id == "pi_1"
+    assert outbox.events == []
+
+    paid = {**unpaid, "payment_status": "paid"}
+    await _deliver(uc, "evt_cs_settled", "checkout.session.async_payment_succeeded", paid)
+    await _deliver(uc, "evt_pi_settled", "payment_intent.succeeded", {"id": "pi_1"})
+
+    assert repo.by_id["pay-1"].status == "succeeded"
+    assert [e.name for e in outbox.events] == ["Billing.PaymentSucceeded"]
+
+
+@pytest.mark.asyncio
+async def test_failed_registration_bank_debit_marks_payment_failed_once() -> None:
+    """C3: the debit failing after an unpaid completion fails the payment; the
+    payment_intent.payment_failed twin does not record it again."""
+    repo = FakePaymentRepo()
+    _seed_pending_payment(repo)
+    outbox = FakeOutbox()
+    uc = _build(repo, outbox=outbox)
+    unpaid = {"id": "cs_1", "payment_intent": "pi_1", "payment_status": "unpaid"}
+
+    await _deliver(uc, "evt_cs_done", "checkout.session.completed", unpaid)
+    await _deliver(uc, "evt_cs_failed", "checkout.session.async_payment_failed", unpaid)
+    await _deliver(
+        uc,
+        "evt_pi_failed",
+        "payment_intent.payment_failed",
+        {"id": "pi_1", "last_payment_error": {"message": "insufficient funds"}},
+    )
+
+    assert repo.by_id["pay-1"].status == "failed"
+    assert [e.name for e in outbox.events] == ["Billing.PaymentFailed"]

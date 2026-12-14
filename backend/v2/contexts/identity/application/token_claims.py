@@ -19,6 +19,20 @@ from backend.v2.contexts.identity.domain.errors import InvalidToken
 # parent signs in again.
 _REFUSED_PROVIDERS = frozenset({"custom"})
 
+#: Firebase ``sign_in_provider`` for Sign in with Apple.
+APPLE_SIGN_IN_PROVIDER = "apple.com"
+
+
+def sign_in_provider(token_claims: dict[str, object]) -> str | None:
+    """The Firebase sign-in method behind a token (password, google.com...)."""
+    firebase = token_claims.get("firebase")
+    if isinstance(firebase, dict):
+        provider = firebase.get("sign_in_provider")
+        if isinstance(provider, str) and provider:
+            return provider
+    provider = token_claims.get("sign_in_provider")
+    return provider if isinstance(provider, str) and provider else None
+
 
 def require_verified_email(token_claims: dict[str, object]) -> None:
     """Reject a token whose email the provider has not verified.
@@ -29,9 +43,10 @@ def require_verified_email(token_claims: dict[str, object]) -> None:
     moment such a provider (email-link, a new social IdP, a misissued token) is
     enabled. Verification is a property of the claim, not of the provider.
 
-    Google — the only external provider enabled today — always sets
-    ``email_verified: true``, and the password path already verifies via the
-    reset link, so this rejects nothing that works today.
+    The external providers enabled today, Google and Sign in with Apple, set
+    ``email_verified: true`` (Apple also for private relay addresses), and the
+    password path already verifies via the reset link, so this rejects nothing
+    that works today.
 
     A missing claim counts as unverified: every real Firebase ID token carries
     it, so its absence is a malformed or hand-rolled token, not a pass.

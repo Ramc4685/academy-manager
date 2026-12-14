@@ -81,6 +81,7 @@ def test_class_profile_rejects_unknown_options(field: str, value: str) -> None:
 def test_public_page_defaults_when_nothing_is_stored() -> None:
     expected = {
         "published": False,
+        "directory_listed": False,
         "show_price": True,
         "show_availability": True,
         "price_period_default": "month",

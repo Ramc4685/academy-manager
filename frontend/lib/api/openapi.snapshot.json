@@ -2505,6 +2505,17 @@
       },
       "AdminEnrollmentView": {
         "properties": {
+          "amount_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Cents"
+          },
           "dues_status": {
             "default": "current",
             "enum": [
@@ -2534,6 +2545,28 @@
           "full_name": {
             "title": "Full Name",
             "type": "string"
+          },
+          "hold_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Id"
+          },
+          "invoice_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Id"
           },
           "latest_event_date": {
             "anyOf": [
@@ -2661,6 +2694,18 @@
             "default": 0,
             "title": "Pathway Skills Total",
             "type": "integer"
+          },
+          "payment_due_by": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Due By"
           },
           "pending_cancellation_at": {
             "anyOf": [
@@ -19127,6 +19172,39 @@
       },
       "EditRosterAddRequest": {
         "properties": {
+          "amount_received_cents": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Received Cents"
+          },
+          "billing_mode": {
+            "default": "payment_link",
+            "enum": [
+              "payment_link",
+              "record_payment",
+              "free"
+            ],
+            "title": "Billing Mode",
+            "type": "string"
+          },
+          "free_reason": {
+            "default": "scholarship",
+            "enum": [
+              "owner_child",
+              "coach_child",
+              "scholarship",
+              "other"
+            ],
+            "title": "Free Reason",
+            "type": "string"
+          },
           "full_name": {
             "title": "Full Name",
             "type": "string"
@@ -19134,6 +19212,31 @@
           "parent_id": {
             "title": "Parent Id",
             "type": "string"
+          },
+          "payment_method": {
+            "default": "cash",
+            "enum": [
+              "cash",
+              "check",
+              "zelle",
+              "venmo",
+              "bank_transfer",
+              "other"
+            ],
+            "title": "Payment Method",
+            "type": "string"
+          },
+          "reference_number": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Number"
           },
           "session_id": {
             "title": "Session Id",
@@ -20531,6 +20634,17 @@
             ],
             "title": "Autopay Status"
           },
+          "billing_start_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Start On"
+          },
           "class_fee_cents": {
             "anyOf": [
               {
@@ -20542,9 +20656,42 @@
             ],
             "title": "Class Fee Cents"
           },
+          "ended_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended On"
+          },
+          "enrolled_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enrolled On"
+          },
           "enrollment_id": {
             "title": "Enrollment Id",
             "type": "string"
+          },
+          "leaving_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leaving On"
           },
           "monthly_price_cents": {
             "anyOf": [
@@ -23766,6 +23913,80 @@
           "monthly_revenue_effect_cents"
         ],
         "title": "LeavingReportRowView",
+        "type": "object"
+      },
+      "LedgerIntegrityDto": {
+        "properties": {
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerIntegrityGapDto"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "title": "LedgerIntegrityDto",
+        "type": "object"
+      },
+      "LedgerIntegrityGapDto": {
+        "properties": {
+          "amount_cents": {
+            "default": 0,
+            "title": "Amount Cents",
+            "type": "integer"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "parent_id": {
+            "default": "",
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "reference_id": {
+            "default": "",
+            "title": "Reference Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "LedgerIntegrityGapDto",
         "type": "object"
       },
       "LessonCardView": {
@@ -29906,6 +30127,104 @@
         "title": "PayrollSettingsView",
         "type": "object"
       },
+      "PendingSeatList": {
+        "properties": {
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/PendingSeatView"
+            },
+            "title": "Pending",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pending"
+        ],
+        "title": "PendingSeatList",
+        "type": "object"
+      },
+      "PendingSeatView": {
+        "properties": {
+          "amount_cents": {
+            "default": 0,
+            "title": "Amount Cents",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "hold_id": {
+            "title": "Hold Id",
+            "type": "string"
+          },
+          "invoice_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Id"
+          },
+          "parent_id": {
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "student_id": {
+            "title": "Student Id",
+            "type": "string"
+          },
+          "student_name": {
+            "title": "Student Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hold_id",
+          "session_id",
+          "student_id",
+          "student_name",
+          "parent_id",
+          "source",
+          "status",
+          "expires_at",
+          "created_at"
+        ],
+        "title": "PendingSeatView",
+        "type": "object"
+      },
       "PhoneMatch": {
         "properties": {
           "children": {
@@ -31953,6 +32272,84 @@
         "title": "PublicCoachDto",
         "type": "object"
       },
+      "PublicDirectoryEntryDto": {
+        "description": "One academy in the cross-academy directory: name and logo to show,\n``host`` to open. Never an id, contact detail or setting.",
+        "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Url"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "sport": {
+            "title": "Sport",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "sport",
+          "host"
+        ],
+        "title": "PublicDirectoryEntryDto",
+        "type": "object"
+      },
+      "PublicDirectoryPageDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicDirectoryEntryDto"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PublicDirectoryPageDto",
+        "type": "object"
+      },
       "PublicFaqDto": {
         "properties": {
           "answer": {
@@ -32083,6 +32480,11 @@
             },
             "title": "Coach Profiles",
             "type": "array"
+          },
+          "directory_listed": {
+            "default": false,
+            "title": "Directory Listed",
+            "type": "boolean"
           },
           "faqs": {
             "default": [],
@@ -33591,6 +33993,24 @@
           "platform"
         ],
         "title": "RegisterDeviceRequest",
+        "type": "object"
+      },
+      "RegisterParentRequest": {
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          }
+        },
+        "title": "RegisterParentRequest",
         "type": "object"
       },
       "RegisterParentResponse": {
@@ -40153,6 +40573,17 @@
             ],
             "title": "Coach Profiles"
           },
+          "directory_listed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Directory Listed"
+          },
           "faqs": {
             "anyOf": [
               {
@@ -41053,6 +41484,29 @@
           "enrollment_id": {
             "title": "Enrollment Id",
             "type": "string"
+          },
+          "invoice_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Id"
+          },
+          "payment_due_by": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Due By"
           },
           "waitlist_id": {
             "title": "Waitlist Id",
@@ -43071,6 +43525,28 @@
         "summary": "Void Invoice Route",
         "tags": [
           "admin.billing"
+        ]
+      }
+    },
+    "/api/v2/admin/billing/ledger-integrity": {
+      "get": {
+        "description": "Money or months that fell between the cracks: a payment that pays no\ninvoice, a first month quoted at registration but never paid or\ninvoiced, a billed enrollment with no\ninvoice this month. Read on its own because it scans billing history.",
+        "operationId": "get_ledger_integrity_api_v2_admin_billing_ledger_integrity_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerIntegrityDto"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Ledger Integrity",
+        "tags": [
+          "admin.billing_health"
         ]
       }
     },
@@ -46009,6 +46485,22 @@
           },
           {
             "in": "query",
+            "name": "name_missing",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name Missing"
+            }
+          },
+          {
+            "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
@@ -46165,6 +46657,18 @@
             "schema": {
               "title": "Family Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Skip the 60s cache (after a write).",
+            "in": "query",
+            "name": "fresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Skip the 60s cache (after a write).",
+              "title": "Fresh",
+              "type": "boolean"
             }
           }
         ],
@@ -49770,6 +50274,48 @@
         "summary": "Bulk Recompute Payroll",
         "tags": [
           "admin.payroll"
+        ]
+      }
+    },
+    "/api/v2/admin/pending-seats/{hold_id}/cancel": {
+      "post": {
+        "operationId": "cancel_pending_seat_api_v2_admin_pending_seats__hold_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hold_id",
+            "required": true,
+            "schema": {
+              "title": "Hold Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingSeatList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw a payment link: free the seat and void the invoice",
+        "tags": [
+          "admin.sessions"
         ]
       }
     },
@@ -53734,6 +54280,48 @@
           }
         },
         "summary": "List dated occurrences and coach assignment state for a session",
+        "tags": [
+          "admin.sessions"
+        ]
+      }
+    },
+    "/api/v2/admin/sessions/{session_id}/pending-seats": {
+      "get": {
+        "operationId": "list_pending_seats_api_v2_admin_sessions__session_id__pending_seats_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingSeatList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Seats held until the family pays the first month",
         "tags": [
           "admin.sessions"
         ]
@@ -64475,6 +65063,88 @@
         ]
       }
     },
+    "/api/v2/public/directory": {
+      "get": {
+        "operationId": "get_public_directory_api_v2_public_directory_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDirectoryPageDto"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The cursor is not one this endpoint issued."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Public Directory",
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/v2/public/trial-requests": {
       "post": {
         "operationId": "submit_trial_request_api_v2_public_trial_requests_post",
@@ -64511,6 +65181,23 @@
     "/api/v2/register/parent": {
       "post": {
         "operationId": "register_parent_api_v2_register_parent_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RegisterParentRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -64521,6 +65208,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Register Parent",

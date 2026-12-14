@@ -80,11 +80,12 @@ async def test_first_month_is_prorated_and_stamps_a_consumed_snapshot(db, acad) 
     target = await _reader(db).load("enroll-1", "2026-05")
 
     assert target is not None
-    # 3 of the month's 8 billable classes remain → 10_000 * 3/8, not the flat price.
-    assert target.monthly_price_cents == 3_750
+    # Joined the morning of May 18: May 18, 22, 25, 29 are 4 of the month's 8
+    # billable classes → 10_000 * 4/8, not the flat price.
+    assert target.monthly_price_cents == 5_000
     assert target.monthly_discount_cents == 0
     assert target.tuition_description is not None
-    assert "3 of 8 classes" in target.tuition_description
+    assert "4 of 8 classes" in target.tuition_description
 
     snapshot = await db["billing_calculation_snapshots"].find_one(
         {"academy_id": acad, "enrollment_id": "enroll-1"}
@@ -93,7 +94,7 @@ async def test_first_month_is_prorated_and_stamps_a_consumed_snapshot(db, acad) 
     assert snapshot["calculation_type"] == "FIRST_MONTH_PRORATION"
     assert snapshot["status"] == "CONSUMED"
     assert snapshot["billing_period_label"] == "2026-05"
-    assert snapshot["billable_remaining_classes"] == 3
+    assert snapshot["billable_remaining_classes"] == 4
 
 
 @pytest.mark.asyncio
@@ -115,10 +116,10 @@ async def test_first_month_proration_is_net_of_an_active_discount(db, acad) -> N
     target = await _reader(db).load("enroll-1", "2026-05")
 
     assert target is not None
-    # Gross is the undiscounted proration; net (10_000 - 20% = 8_000, prorated 3/8)
-    # is 3_000, so the discount line carries the difference — the generator's math.
-    assert target.monthly_price_cents == 3_750
-    assert target.monthly_discount_cents == 750
+    # Gross is the undiscounted proration; net (10_000 - 20% = 8_000, prorated 4/8)
+    # is 4_000, so the discount line carries the difference — the generator's math.
+    assert target.monthly_price_cents == 5_000
+    assert target.monthly_discount_cents == 1_000
     assert target.discount_description == "Sibling discount"
     assert target.discount_id == "disc-1"
 
@@ -141,24 +142,105 @@ async def test_a_continuing_month_still_bills_the_flat_price_with_the_class_rule
 
 
 @pytest.mark.asyncio
-async def test_a_month_already_prorated_at_checkout_is_not_billed_again(db, acad) -> None:
+async def test_a_first_month_priced_but_never_invoiced_is_charged_at_the_frozen_price(
+    db, acad
+) -> None:
+    """G1: an earlier attempt priced the month (stamping the CONSUMED snapshot)
+    and then died before its invoice landed. The retry charges what that
+    snapshot froze instead of reading the month as already paid ($0 forever).
+    A checkout payment never matches here: its snapshot has no enrollment_id;
+    a checkout-paid month is kept off by approval's ``skip_periods``."""
     await _seed(db, acad, billing_start=datetime(2026, 5, 18, 15, 0, tzinfo=UTC))
     first = await _reader(db).load("enroll-1", "2026-05")
-    assert first is not None and first.monthly_price_cents == 3_750
+    assert first is not None and first.monthly_price_cents == 5_000
 
     second = await _reader(db).load("enroll-1", "2026-05")
 
-    # The CONSUMED snapshot from the first resolution is the generator's
-    # "already charged" signal, so a second hand-bill has nothing left to charge
-    # and BillEnrollmentPeriod refuses it rather than double-charging.
     assert second is not None
-    assert second.monthly_price_cents == 0
+    assert second.monthly_price_cents == 5_000
+    assert second.snapshot_id == first.snapshot_id
     assert (
         await db["billing_calculation_snapshots"].count_documents(
             {"academy_id": acad, "enrollment_id": "enroll-1"}
         )
         == 1
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["open", "void"])
+async def test_an_invoiced_first_month_is_not_billed_again(db, acad, status) -> None:
+    """Once the first month's tuition invoice exists (voided included: an
+    admin who voided it chose not to charge), a second resolution is $0."""
+    await _seed(db, acad, billing_start=datetime(2026, 5, 18, 15, 0, tzinfo=UTC))
+    first = await _reader(db).load("enroll-1", "2026-05")
+    assert first is not None
+    await _insert_invoice(db, acad, "inv-first", status=status, line_type="tuition")
+
+    second = await _reader(db).load("enroll-1", "2026-05")
+
+    assert second is not None
+    assert second.monthly_price_cents == 0
+
+
+@pytest.mark.asyncio
+async def test_a_blank_draft_does_not_zero_the_first_month(db, acad) -> None:
+    """G1/G3: "Bill this month" opens its draft before adding the tuition line.
+    A draft left blank by a failed attempt must not read as the month billed."""
+    await _seed(db, acad, billing_start=datetime(2026, 5, 18, 15, 0, tzinfo=UTC))
+    first = await _reader(db).load("enroll-1", "2026-05")
+    assert first is not None
+    await _insert_invoice(db, acad, "inv-blank", status="draft", line_type=None)
+
+    second = await _reader(db).load("enroll-1", "2026-05")
+
+    assert second is not None
+    assert second.monthly_price_cents == 5_000
+
+
+@pytest.mark.asyncio
+async def test_first_month_counts_from_the_join_date_not_the_run_date(db, acad) -> None:
+    """G2: billed on the 30th, a May 18 joiner still owes the four classes from
+    the 18th. Counting from the run date charged $0 once they had all passed."""
+    await _seed(db, acad, billing_start=datetime(2026, 5, 18, 15, 0, tzinfo=UTC))
+    late = MongoEnrollmentBillingTargetReader(
+        db, clock=lambda: datetime(2026, 5, 30, 12, 0, tzinfo=UTC)
+    )
+
+    target = await late.load("enroll-1", "2026-05")
+
+    assert target is not None
+    assert target.monthly_price_cents == 5_000
+
+
+async def _insert_invoice(db, acad: str, invoice_id: str, *, status: str, line_type) -> None:
+    total = 5_000 if line_type else 0
+    await db["invoices"].insert_one(
+        {
+            "academy_id": acad,
+            "invoice_id": invoice_id,
+            "enrollment_id": "enroll-1",
+            "student_id": "student-1",
+            "parent_id": "parent-1",
+            "period": "2026-05",
+            "status": status,
+            "subtotal_cents": total,
+            "discount_cents": 0,
+            "total_cents": total,
+            "balance_due_cents": total,
+            "created_at": _RUN_AT,
+        }
+    )
+    if line_type:
+        await db["invoice_lines"].insert_one(
+            {
+                "academy_id": acad,
+                "invoice_id": invoice_id,
+                "line_id": f"line-{invoice_id}",
+                "line_type": line_type,
+                "amount_cents": total,
+            }
+        )
 
 
 @pytest.mark.asyncio

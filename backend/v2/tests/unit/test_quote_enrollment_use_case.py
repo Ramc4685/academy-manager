@@ -154,6 +154,29 @@ async def test_quote_enrollment_returns_open_snapshot() -> None:
 
 
 @pytest.mark.asyncio
+async def test_invoice_rules_quote_keeps_a_class_inside_the_same_day_cutoff() -> None:
+    """Codex review: a staff desk quote must equal the first-month invoice,
+    which counts a class starting within 2 hours (the checkout quote drops it)."""
+    occurrences = _make_occurrences([1, 4, 8, 11, 15, 18, 22, 25, 29])
+    uc = QuoteEnrollment(
+        sessions=_FakeSessionLoader(_SESSION_DOC),
+        snapshots=_FakeSnapshotWriter(),
+        occurrences=_FakeOccurrenceCatalog(occurrences),
+        clock=lambda: _NOW,
+    )
+    result = await uc.execute(
+        QuoteEnrollmentCommand(
+            session_id="sess-1",
+            billing_start_at=datetime(2026, 5, 18, 15, 0, tzinfo=UTC),
+            calculated_by="admin",
+            count_from_billing_start=True,
+        )
+    )
+
+    assert result.billable_remaining_classes == 4
+
+
+@pytest.mark.asyncio
 async def test_quote_enrollment_raises_if_session_not_found() -> None:
     """QuoteEnrollment must raise PaymentNotFound when the session is absent."""
     sessions = _FakeSessionLoader(None)

@@ -762,6 +762,7 @@ def test_each_job_uses_its_own_threshold() -> None:
         "reconcile_stripe_payment_intents",
         "process_stalled_hold_reclaims",
         "process_campaign_queue",
+        "process_pending_seats",
     }
 
 
@@ -848,6 +849,7 @@ async def test_boot_seed_stops_the_first_digest_flagging_itself() -> None:
             "reconcile_stripe_payment_intents",
             "process_stalled_hold_reclaims",
             "process_campaign_queue",
+            "process_pending_seats",
         }:
             doc["last_tick_at"] = NOW - timedelta(minutes=1)
 

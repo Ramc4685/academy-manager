@@ -31,6 +31,7 @@ from backend.v2.contexts.identity.application.ports import (
 )
 from backend.v2.contexts.identity.application.token_claims import (
     require_verified_email,
+    sign_in_provider,
 )
 from backend.v2.contexts.identity.domain.errors import (
     InvalidToken,
@@ -144,6 +145,10 @@ class LoadAuthClaims:
             roles=membership.roles,
             platform_roles=platform_role_names,
             signed_in_at=_signed_in_at(token_claims),
+            sign_in_provider=sign_in_provider(token_claims),
+            # require_verified_email above guarantees the provider vouched for it.
+            token_email=email,
+            token_email_verified=True,
         )
 
     async def _record_login(
@@ -170,7 +175,7 @@ class LoadAuthClaims:
                 academy_id=academy_id,
                 membership_id=membership_id,
                 roles=roles,
-                provider=_sign_in_provider(token_claims),
+                provider=sign_in_provider(token_claims),
                 persona=_persona_for(roles),
                 dedupe_key=f"{user.user_id}:{academy_id}:{token_claims.get('iat') or 'unknown'}",
             )
@@ -183,17 +188,6 @@ def _signed_in_at(token_claims: dict[str, Any]) -> datetime | None:
     if isinstance(auth_time, bool) or not isinstance(auth_time, (int, float)):
         return None
     return datetime.fromtimestamp(auth_time, UTC)
-
-
-def _sign_in_provider(token_claims: dict[str, Any]) -> str | None:
-    """The Firebase sign-in method behind this token (password, google.com...)."""
-    firebase = token_claims.get("firebase")
-    if isinstance(firebase, dict):
-        provider = firebase.get("sign_in_provider")
-        if isinstance(provider, str) and provider:
-            return provider
-    provider = token_claims.get("sign_in_provider")
-    return provider if isinstance(provider, str) and provider else None
 
 
 def _persona_for(roles: list[str]) -> str | None:

@@ -62,6 +62,8 @@ export function quickAddCsv(form: QuickAddForm): string {
 export type StepResult = {
   family: ImportRow;
   enrolled: boolean | null;
+  /** Pay first: the seat is held until the family pays the emailed invoice. */
+  paymentPending?: boolean;
   invited: boolean | null;
   failure?: string;
   /** The commit created no child (it was already on file): nothing else ran. */
@@ -100,7 +102,7 @@ export async function runQuickAdd({
   }
   if (sessionId) {
     try {
-      await createEnrollment({
+      const added = await createEnrollment({
         session_id: sessionId,
         student_id: family.student_id,
         parent_id: parentId,
@@ -108,6 +110,7 @@ export async function runQuickAdd({
         ...(startLevelId ? { start_level_id: startLevelId } : {}),
       });
       out.enrolled = true;
+      out.paymentPending = added.status === "pending_payment";
     } catch (error) {
       out.enrolled = false;
       out.failure = message(error, "The class enrollment failed.");
@@ -360,7 +363,11 @@ export function QuickAddResult({ result }: { result: StepResult }) {
     <div className="mt-3 text-sm" role="status" data-testid="quick-add-result">
       <p className="text-rally-ink">
         Added {family.student_name}
-        {result.enrolled ? " and enrolled them" : ""}
+        {result.enrolled
+          ? result.paymentPending
+            ? " and sent the first month's payment link (seat held 48 hours)"
+            : " and enrolled them"
+          : ""}
         {result.invited ? "; login invite sent" : ""}.{" "}
         {family.family_id && (
           <Link

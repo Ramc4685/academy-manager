@@ -74,6 +74,8 @@ class FamilyIndexQuery:
     card_on_file: bool | None = None
     #: The Overdue chip: an open invoice past its due date. Money-gated.
     overdue: bool | None = None
+    #: The "Name missing" chip: True keeps families with no real parent name.
+    name_missing: bool | None = None
     sort: str = "name"
     #: None means the sort's natural order: balance largest first, the rest ascending.
     descending: bool | None = None
@@ -110,6 +112,8 @@ class FamilyIndexSummary:
     #: The Overdue chip's count: the families ``overdue=true`` keeps. Money
     #: derived, so the view drops it for a caller who may not see money.
     overdue_families: int = 0
+    #: The "Name missing" chip's count: the families ``name_missing=true`` keeps.
+    name_missing_families: int = 0
     #: Families on no scope tile only because their enrolled children are all
     #: not billed: the tiles show them as "+N not billed".
     not_billed_families: int = 0
@@ -143,6 +147,8 @@ def query_family_index(
         ):
             continue
         if query.card_on_file is not None and record.card_on_file is not query.card_on_file:
+            continue
+        if query.name_missing is not None and record.name_missing is not query.name_missing:
             continue
         if query.overdue is not None:
             # Hidden money cannot be filtered on either: that would leak it.
@@ -211,6 +217,7 @@ def summarize_family_index(index: FamilyIndex) -> FamilyIndexSummary:
         overdue_families=sum(
             1 for r in index.families if r.money is not None and r.money.overdue_invoice_count > 0
         ),
+        name_missing_families=sum(1 for r in index.families if r.name_missing),
         not_billed_families=not_billed_families,
     )
 

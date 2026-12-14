@@ -703,6 +703,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/admin/billing/ledger-integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ledger Integrity
+         * @description Money or months that fell between the cracks: a payment that pays no
+         *     invoice, a first month quoted at registration but never paid or
+         *     invoiced, a billed enrollment with no
+         *     invoice this month. Read on its own because it scans billing history.
+         */
+        get: operations["get_ledger_integrity_api_v2_admin_billing_ledger_integrity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/admin/billing/legacy-match/confirm": {
         parameters: {
             query?: never;
@@ -3133,6 +3156,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/admin/pending-seats/{hold_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw a payment link: free the seat and void the invoice */
+        post: operations["cancel_pending_seat_api_v2_admin_pending_seats__hold_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/admin/people/duplicate-check": {
         parameters: {
             query?: never;
@@ -4527,6 +4567,23 @@ export interface paths {
         };
         /** List dated occurrences and coach assignment state for a session */
         get: operations["list_session_occurrences_api_v2_admin_sessions__session_id__occurrences_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/admin/sessions/{session_id}/pending-seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Seats held until the family pays the first month */
+        get: operations["list_pending_seats_api_v2_admin_sessions__session_id__pending_seats_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8314,6 +8371,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v2/public/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Public Directory */
+        get: operations["get_public_directory_api_v2_public_directory_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v2/public/trial-requests": {
         parameters: {
             query?: never;
@@ -9347,6 +9421,8 @@ export interface components {
         };
         /** AdminEnrollmentView */
         AdminEnrollmentView: {
+            /** Amount Cents */
+            amount_cents?: number | null;
             /**
              * Dues Status
              * @default current
@@ -9359,6 +9435,10 @@ export interface components {
             enrollment_id: string;
             /** Full Name */
             full_name: string;
+            /** Hold Id */
+            hold_id?: string | null;
+            /** Invoice Id */
+            invoice_id?: string | null;
             /** Latest Event Date */
             latest_event_date?: string | null;
             /** Latest Event Type */
@@ -9412,6 +9492,8 @@ export interface components {
              * @default 0
              */
             pathway_skills_total: number;
+            /** Payment Due By */
+            payment_due_by?: string | null;
             /** Pending Cancellation At */
             pending_cancellation_at?: string | null;
             /** Session Id */
@@ -15425,10 +15507,32 @@ export interface components {
         };
         /** EditRosterAddRequest */
         EditRosterAddRequest: {
+            /** Amount Received Cents */
+            amount_received_cents?: number | null;
+            /**
+             * Billing Mode
+             * @default payment_link
+             * @enum {string}
+             */
+            billing_mode: "payment_link" | "record_payment" | "free";
+            /**
+             * Free Reason
+             * @default scholarship
+             * @enum {string}
+             */
+            free_reason: "owner_child" | "coach_child" | "scholarship" | "other";
             /** Full Name */
             full_name: string;
             /** Parent Id */
             parent_id: string;
+            /**
+             * Payment Method
+             * @default cash
+             * @enum {string}
+             */
+            payment_method: "cash" | "check" | "zelle" | "venmo" | "bank_transfer" | "other";
+            /** Reference Number */
+            reference_number?: string | null;
             /** Session Id */
             session_id: string;
             /** Start Level Id */
@@ -15856,10 +15960,18 @@ export interface components {
             actions: "recurring_discount"[];
             /** Autopay Status */
             autopay_status?: string | null;
+            /** Billing Start On */
+            billing_start_on?: string | null;
             /** Class Fee Cents */
             class_fee_cents?: number | null;
+            /** Ended On */
+            ended_on?: string | null;
+            /** Enrolled On */
+            enrolled_on?: string | null;
             /** Enrollment Id */
             enrollment_id: string;
+            /** Leaving On */
+            leaving_on?: string | null;
             /** Monthly Price Cents */
             monthly_price_cents?: number | null;
             /**
@@ -16993,6 +17105,45 @@ export interface components {
             student_id: string;
             /** Student Name */
             student_name: string | null;
+        };
+        /** LedgerIntegrityDto */
+        LedgerIntegrityDto: {
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
+            /** Rows */
+            rows?: components["schemas"]["LedgerIntegrityGapDto"][];
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
+        /** LedgerIntegrityGapDto */
+        LedgerIntegrityGapDto: {
+            /**
+             * Amount Cents
+             * @default 0
+             */
+            amount_cents: number;
+            /** At */
+            at?: string | null;
+            /** Kind */
+            kind: string;
+            /**
+             * Parent Id
+             * @default
+             */
+            parent_id: string;
+            /** Period */
+            period?: string | null;
+            /**
+             * Reference Id
+             * @default
+             */
+            reference_id: string;
         };
         /** LessonCardView */
         LessonCardView: {
@@ -19279,6 +19430,47 @@ export interface components {
              */
             payroll_missing_invoices: "block" | "pay_zero";
         };
+        /** PendingSeatList */
+        PendingSeatList: {
+            /** Pending */
+            pending: components["schemas"]["PendingSeatView"][];
+        };
+        /** PendingSeatView */
+        PendingSeatView: {
+            /**
+             * Amount Cents
+             * @default 0
+             */
+            amount_cents: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Hold Id */
+            hold_id: string;
+            /** Invoice Id */
+            invoice_id?: string | null;
+            /** Parent Id */
+            parent_id: string;
+            /** Period */
+            period?: string | null;
+            /** Session Id */
+            session_id: string;
+            /** Source */
+            source: string;
+            /** Status */
+            status: string;
+            /** Student Id */
+            student_id: string;
+            /** Student Name */
+            student_name: string;
+        };
         /** PhoneMatch */
         PhoneMatch: {
             /** Children */
@@ -19972,6 +20164,32 @@ export interface components {
             /** Photo Url */
             photo_url?: string | null;
         };
+        /**
+         * PublicDirectoryEntryDto
+         * @description One academy in the cross-academy directory: name and logo to show,
+         *     ``host`` to open. Never an id, contact detail or setting.
+         */
+        PublicDirectoryEntryDto: {
+            /** City */
+            city?: string | null;
+            /** Host */
+            host: string;
+            /** Logo Url */
+            logo_url?: string | null;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+            /** Sport */
+            sport: string;
+        };
+        /** PublicDirectoryPageDto */
+        PublicDirectoryPageDto: {
+            /** Items */
+            items: components["schemas"]["PublicDirectoryEntryDto"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
         /** PublicFaqDto */
         PublicFaqDto: {
             /** Answer */
@@ -20033,6 +20251,11 @@ export interface components {
              * @default []
              */
             coach_profiles: components["schemas"]["CoachProfileBody"][];
+            /**
+             * Directory Listed
+             * @default false
+             */
+            directory_listed: boolean;
             /**
              * Faqs
              * @default []
@@ -20586,6 +20809,11 @@ export interface components {
             platform: "ios" | "android";
             /** Token */
             token: string;
+        };
+        /** RegisterParentRequest */
+        RegisterParentRequest: {
+            /** Display Name */
+            display_name?: string | null;
         };
         /** RegisterParentResponse */
         RegisterParentResponse: {
@@ -22764,6 +22992,8 @@ export interface components {
             about_text?: string | null;
             /** Coach Profiles */
             coach_profiles?: components["schemas"]["CoachProfileBody"][] | null;
+            /** Directory Listed */
+            directory_listed?: boolean | null;
             /** Faqs */
             faqs?: components["schemas"]["FaqBody"][] | null;
             /** Gallery */
@@ -22997,6 +23227,10 @@ export interface components {
         WaitlistOfferConfirmation: {
             /** Enrollment Id */
             enrollment_id: string;
+            /** Invoice Id */
+            invoice_id?: string | null;
+            /** Payment Due By */
+            payment_due_by?: string | null;
             /** Waitlist Id */
             waitlist_id: string;
         };
@@ -24397,6 +24631,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ledger_integrity_api_v2_admin_billing_ledger_integrity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerIntegrityDto"];
                 };
             };
         };
@@ -26502,6 +26756,7 @@ export interface operations {
                 class_id?: string | null;
                 card_on_file?: boolean | null;
                 overdue?: boolean | null;
+                name_missing?: boolean | null;
                 sort?: "name" | "stage" | "balance" | "children";
                 order?: ("asc" | "desc") | null;
                 page?: number;
@@ -26569,7 +26824,10 @@ export interface operations {
     };
     family_record_api_v2_admin_families__family_id__record_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Skip the 60s cache (after a write). */
+                fresh?: boolean;
+            };
             header?: never;
             path: {
                 family_id: string;
@@ -29011,6 +29269,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BulkPayrollResultView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_pending_seat_api_v2_admin_pending_seats__hold_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hold_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingSeatList"];
                 };
             };
             /** @description Validation Error */
@@ -31777,6 +32066,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminSessionOccurrenceList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_pending_seats_api_v2_admin_sessions__session_id__pending_seats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingSeatList"];
                 };
             };
             /** @description Validation Error */
@@ -39208,6 +39528,46 @@ export interface operations {
             };
         };
     };
+    get_public_directory_api_v2_public_directory_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicDirectoryPageDto"];
+                };
+            };
+            /** @description The cursor is not one this endpoint issued. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     submit_trial_request_api_v2_public_trial_requests_post: {
         parameters: {
             query?: never;
@@ -39263,7 +39623,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RegisterParentRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -39272,6 +39636,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegisterParentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

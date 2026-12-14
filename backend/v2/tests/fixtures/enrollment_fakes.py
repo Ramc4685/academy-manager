@@ -120,6 +120,7 @@ class FakeEnrollmentWriter:
     """True compare-and-set on every CAS method — never an unconditional write."""
 
     rows: dict[str, Enrollment] = field(default_factory=dict)
+    resumed_at: dict[str, datetime] = field(default_factory=dict)
 
     async def get(self, enrollment_id: str) -> Enrollment | None:
         return self.rows.get(enrollment_id)
@@ -188,6 +189,9 @@ class FakeEnrollmentWriter:
             }
         )
         return before
+
+    async def set_resumed_at(self, enrollment_id: str, resumed_at: datetime) -> None:
+        self.resumed_at[enrollment_id] = resumed_at
 
     async def mark_active_if_held(self, enrollment_id: str) -> Enrollment | None:
         before = self.rows.get(enrollment_id)

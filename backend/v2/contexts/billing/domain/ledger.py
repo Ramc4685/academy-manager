@@ -6,6 +6,7 @@ allocated partially, and any overpayment becomes an account credit entry.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
@@ -112,6 +113,30 @@ class LedgerInvoice(BaseModel):
     version: int = Field(default=0, ge=0)
     created_at: datetime
     updated_at: datetime
+
+
+#: ``InvoiceLine.line_type`` values that never carry a month's tuition: the
+#: product catalog's non-tuition types plus discount and credit lines.
+#: A custom type counts as tuition, so an unusual hand-written tuition line
+#: still stops the monthly run from billing the month a second time.
+#: "fee" is NOT here: the student-page add-line dialog defaults to it, so
+#: hand-billed tuition is often typed "fee" and must keep holding the month.
+NON_TUITION_LINE_TYPES = frozenset(
+    {"equipment", "adjustment", "discount", "ach_discount", "credit"}
+)
+
+
+def invoice_holds_tuition(line_types: Iterable[str], *, total_cents: int) -> bool:
+    """Whether an invoice for an enrollment-month bills that month's tuition.
+
+    A blank $0 draft or a gear-only invoice does not, so it must not stop the
+    monthly run from billing tuition (G3). A line-less invoice that still
+    carries money predates invoice lines and counts as tuition.
+    """
+    types = list(line_types)
+    if not types:
+        return total_cents != 0
+    return any(line_type not in NON_TUITION_LINE_TYPES for line_type in types)
 
 
 def charge_date(due_date: date, autopay_charge_date: date | None) -> date:

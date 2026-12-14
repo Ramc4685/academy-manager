@@ -93,6 +93,7 @@ export const queryKeys = {
     enrollments: (sessionId: string) =>
       ["admin", "enrollments", sessionId] as const,
     waitlist: (sessionId: string) => ["admin", "waitlist", sessionId] as const,
+    pendingSeats: (sessionId: string) => ["admin", "pending-seats", sessionId] as const,
     globalWaitlist: () => ["admin", "waitlist", "global"] as const,
     families: () => ["admin", "families"] as const,
     // People CRM family index (spec §3.2). Under `families()` so any
@@ -218,6 +219,7 @@ export const queryKeys = {
       ["admin", "billing", "quarantined-events"] as const,
     connectReadiness: () =>
       ["admin", "billing", "connect-readiness"] as const,
+    ledgerIntegrity: () => ["admin", "billing", "ledger-integrity"] as const,
     invoiceAttempts: (invoiceId: string) =>
       ["admin", "billing", "invoice-attempts", invoiceId] as const,
     billingSetupAll: () => ["admin", "billing", "setup"] as const,
@@ -298,6 +300,9 @@ export const queryKeys = {
     schedule: () => ["student", "schedule"] as const,
     progress: () => ["student", "progress"] as const,
   },
+  hub: {
+    directory: (q: string) => ["hub", "directory", q] as const,
+  },
 } as const;
 
 type QueryKeyFactory = (...args: never[]) => readonly unknown[];
@@ -309,4 +314,5 @@ export type QueryKey =
   | QueryKeyFrom<(typeof queryKeys.owner)[keyof typeof queryKeys.owner]>
   | QueryKeyFrom<(typeof queryKeys.parent)[keyof typeof queryKeys.parent]>
   | QueryKeyFrom<(typeof queryKeys.platform)[keyof typeof queryKeys.platform]>
-  | QueryKeyFrom<(typeof queryKeys.student)[keyof typeof queryKeys.student]>;
+  | QueryKeyFrom<(typeof queryKeys.student)[keyof typeof queryKeys.student]>
+  | QueryKeyFrom<(typeof queryKeys.hub)[keyof typeof queryKeys.hub]>;

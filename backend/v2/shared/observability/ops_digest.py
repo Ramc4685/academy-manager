@@ -55,7 +55,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from html import escape
@@ -127,6 +127,7 @@ JOB_STALE_AFTER: dict[str, timedelta] = {
     # Issue #828: hourly waitlist-offer sweep. Three missed ticks is a real
     # stall, and a stalled sweep means held seats nobody can claim.
     "sweep_expired_waitlist_offers": timedelta(hours=3),
+    "process_pending_seats": timedelta(minutes=30),
     # Mobile M5 (D3): hourly account-deletion executor.
     "execute_account_deletions": timedelta(hours=3),
     "send_ops_digest": timedelta(hours=26),
@@ -220,6 +221,8 @@ class OpsDigestSnapshot:
     digest_sends_failed_exhausted: int = 0
     #: Email campaigns still ``sending`` after CAMPAIGN_STUCK_AFTER (L11).
     campaigns_stuck_sending: int = 0
+    #: Family bills that look wrong (Billing Health's ledger integrity card).
+    ledger_integrity_gaps: int = 0
     last_invoice_run: dict[str, Any] | None = None
     last_invoice_tick_at: datetime | None = None
     #: Last heartbeat per scheduled job, straight from ``ops_job_runs``.
@@ -493,6 +496,7 @@ async def collect_ops_digest(
     *,
     now: datetime | None = None,
     lookback: timedelta = LOOKBACK,
+    ledger_integrity: Callable[[], Awaitable[dict[str, int]]] | None = None,
 ) -> OpsDigestSnapshot:
     """Read the counts behind the digest.
 
@@ -514,6 +518,9 @@ async def collect_ops_digest(
         ("last_invoice_run", _last_invoice_run(db)),
         ("job_ticks", _job_ticks(db)),
     ]
+    if ledger_integrity is not None:
+        # Billing's own check, injected: shared/ cannot import a context.
+        probes.append(("ledger_integrity", ledger_integrity()))
     results = await asyncio.gather(*(coro for _, coro in probes), return_exceptions=True)
 
     values: dict[str, int] = {}
@@ -600,6 +607,13 @@ def render_ops_digest(snapshot: OpsDigestSnapshot) -> tuple[str, str]:
         ),
         ("Digest sends failed", snapshot.digest_sends_failed, "incl. will-retry", False),
         ("Email campaigns stuck sending", snapshot.campaigns_stuck_sending, "over 30m", True),
+        (
+            "Family bills that look wrong (see Billing Health)",
+            snapshot.ledger_integrity_gaps,
+            "now",
+            # A standing count: it would pin the subject (see the module docstring).
+            False,
+        ),
     ]
     row_html = "".join(
         f"<tr><td>{escape(label)}</td><td align='right'>"

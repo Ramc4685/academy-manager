@@ -37,6 +37,7 @@ from backend.v2.contexts.enrollment.application.ports import (
     WaitlistRepository,
     WithdrawalOutcome,
 )
+from backend.v2.contexts.enrollment.application.pricing_state import is_unpriced
 from backend.v2.contexts.enrollment.application.seat_broker import SeatAcquisition, SeatBroker
 
 # Issue #782: these three used to be private helpers defined right here, which
@@ -65,6 +66,11 @@ from backend.v2.contexts.enrollment.application.use_cases.billing_deferrals impo
     BillingDeferralRepository,
     paused_billing_periods,
 )
+from backend.v2.contexts.enrollment.application.use_cases.pending_seats import (
+    HoldSeatCommand,
+    HoldSeatForPayment,
+    PendingSeatRepository,
+)
 from backend.v2.contexts.enrollment.application.use_cases.scheduled_actions import (
     ScheduledEnrollmentActionRepository,
 )
@@ -83,10 +89,12 @@ from backend.v2.contexts.enrollment.domain.errors import (
     EnrollmentNotFound,
     EnrollmentNotTransferable,
     EnrollmentNotWithdrawable,
+    PayFirstUnavailable,
     SeatCounterDrift,
     SessionNotEnrollable,
     SessionNotFound,
     StudentAlreadyOnRoster,
+    StudentPaymentPending,
 )
 from backend.v2.contexts.enrollment.domain.events import (
     EnrollmentCancelled,
@@ -103,6 +111,7 @@ from backend.v2.contexts.enrollment.domain.models import (
     canonical_status,
 )
 from backend.v2.contexts.enrollment.domain.models_extra import WaitlistEntry
+from backend.v2.contexts.enrollment.domain.pending_seat import PendingSeat
 from backend.v2.shared.audit import AuditTrail, record_best_effort
 from backend.v2.shared.events import Outbox
 from backend.v2.shared.http.errors import DomainError
@@ -856,6 +865,21 @@ class EditRosterAddCommand(BaseModel):
     reason: str | None = None
     #: D-10 "Start at level"; None places a new child on the first level.
     start_level_id: str | None = None
+    #: Pay-first (2026-12-08). ``direct`` seats the child now with no invoice
+    #: (comp seats, copy-session, the coach delegate). ``payment_link`` and
+    #: ``record_payment`` hold the seat behind a first-month invoice through
+    #: :meth:`EditRosterAdd.execute_pay_first`.
+    billing_mode: Literal["direct", "payment_link", "record_payment"] = "direct"
+
+
+class RosterAddOutcome(BaseModel):
+    """A pay-first roster add: the hold, plus the row once it is active."""
+
+    model_config = {"frozen": True}
+
+    #: None when the add resumed a paused row instead of holding a seat.
+    hold: PendingSeat | None
+    enrollment_id: str | None = None
 
 
 class EditRosterAdd:
@@ -923,6 +947,8 @@ class EditRosterAdd:
         # composed later in main.py — see composition/enrollment_holds.py).
         self._seat_broker = seat_broker
         self._placement: EnrollmentLevelPlacement | None = None
+        self._pay_first: HoldSeatForPayment | None = None
+        self._pending_holds: PendingSeatRepository | None = None
         self._now = clock
 
     def set_seat_broker(self, seat_broker: SeatBroker) -> None:
@@ -931,8 +957,88 @@ class EditRosterAdd:
     def set_level_placement(self, placement: EnrollmentLevelPlacement) -> None:
         self._placement = placement
 
+    def set_pay_first(self, *, hold: HoldSeatForPayment, holds: PendingSeatRepository) -> None:
+        self._pay_first = hold
+        self._pending_holds = holds
+
     def _resolve_academy_id(self) -> str:
         return self._academy_id() if callable(self._academy_id) else self._academy_id
+
+    async def execute_pay_first(self, cmd: EditRosterAddCommand) -> RosterAddOutcome:
+        """Hold a seat until the family pays the first month (2026-12-08).
+
+        Same duplicate guard and seat reservation as :meth:`execute`, but no
+        enrollment row: the seat waits behind a prorated first-month invoice
+        and becomes ``active`` when it is paid (``ProcessPendingSeats``). A
+        paused row still resumes: that child already pays.
+        """
+        if self._pay_first is None or self._pending_holds is None:
+            raise RuntimeError("pay-first roster add is not wired")
+        academy_id = self._resolve_academy_id()
+        existing = await self._enrollments.find_for_session_student(cmd.session_id, cmd.student_id)
+        if existing is not None and existing.status in self._BLOCKING_STATUSES:
+            # Paused/held/active: the plain path owns these. A paused row
+            # resumes (that child is already billed); anything else raises.
+            resumed = await self.execute(cmd)
+            return RosterAddOutcome(hold=None, enrollment_id=resumed.enrollment_id)
+        if await self._pending_holds.find_pending_for_session_student(
+            cmd.session_id, cmd.student_id
+        ):
+            raise StudentPaymentPending(
+                f"{cmd.full_name} already has a payment link out for this class. "
+                "Resend or cancel it from the roster.",
+                session_id=cmd.session_id,
+                student_id=cmd.student_id,
+            )
+        session = await self._sessions.get(cmd.session_id)
+        if session is None:
+            raise SessionNotFound("session not found", session_id=cmd.session_id)
+        if is_unpriced(session.amount_cents):
+            raise PayFirstUnavailable(
+                "This class has no price set, so there is nothing to bill. Set the "
+                "class price first, or add the student as a free seat.",
+                session_id=cmd.session_id,
+            )
+
+        # A plain reserve, never the SeatBroker: an unpaid hold that may
+        # expire must not reclaim (drop and email) a held family's seat.
+        acquisition: SeatAcquisition | None = None
+        reserved = await self._sessions.try_reserve_seat(cmd.session_id)
+        if not reserved:
+            await self._raise_reserve_failure(cmd)
+        try:
+            await self._students.ensure_exists(
+                Student(
+                    student_id=cmd.student_id,
+                    academy_id=academy_id,
+                    parent_id=cmd.parent_id,
+                    full_name=cmd.full_name,
+                )
+            )
+            result = await self._pay_first.execute(
+                HoldSeatCommand(
+                    session_id=cmd.session_id,
+                    student_id=cmd.student_id,
+                    parent_id=cmd.parent_id,
+                    student_name=cmd.full_name,
+                    source="roster_add",
+                    actor_id=cmd.actor_id,
+                    send_invoice=cmd.billing_mode == "payment_link",
+                )
+            )
+        except DuplicateKeyError as exc:
+            # The one-open-hold-per-child index: a concurrent add won.
+            await self._release_quietly(cmd.session_id, acquisition)
+            raise StudentPaymentPending(
+                f"{cmd.full_name} already has a payment link out for this class.",
+                session_id=cmd.session_id,
+                student_id=cmd.student_id,
+            ) from exc
+        except BaseException:
+            await self._release_quietly(cmd.session_id, acquisition)
+            raise
+        await self._place_on_level(cmd)
+        return RosterAddOutcome(hold=result.hold, enrollment_id=result.activated_enrollment_id)
 
     async def execute(self, cmd: EditRosterAddCommand) -> Enrollment:
         academy_id = self._resolve_academy_id()
@@ -970,6 +1076,20 @@ class EditRosterAdd:
                 enrollment_id=existing.enrollment_id,
                 status=existing.status,
             )
+        # A held seat already counts; seating again would take a second seat,
+        # and paying the link later would keep money for a cancelled hold.
+        if (
+            self._pending_holds is not None
+            and await self._pending_holds.find_pending_for_session_student(
+                cmd.session_id, cmd.student_id
+            )
+        ):
+            raise StudentPaymentPending(
+                f"{cmd.full_name} already has a payment link out for this class. "
+                "Wait for it to be paid or to expire.",
+                session_id=cmd.session_id,
+                student_id=cmd.student_id,
+            )
 
         acquisition: SeatAcquisition | None = None
         if self._seat_broker is not None:
@@ -994,12 +1114,18 @@ class EditRosterAdd:
                     full_name=cmd.full_name,
                 )
             )
+            # First-month billing: ``created_at`` prorates the first month
+            # and lets the scheduler's daily sweep invoice a row added after
+            # billing_day (the next morning, so a comp seat can be marked Not
+            # billed first). Not ``enrolled_at``: that hides the student from
+            # a class that already ended today, which a walk-in needs.
             enrollment = Enrollment(
                 enrollment_id=str(new_ulid()),
                 academy_id=academy_id,
                 session_id=cmd.session_id,
                 student_id=cmd.student_id,
                 status="active",
+                created_at=self._now(),
             )
             await self._enrollments.create(enrollment)
         except DuplicateKeyError as exc:
@@ -2391,6 +2517,9 @@ class ResumeEnrollment:
         if self._waitlist is not None:
             await self._waitlist.remove_waiting_for_session_student(e.session_id, e.student_id)
         now = self._now()
+        # G5: paused on billing day, the month went unbilled; the daily
+        # billing sweep bills the rest of it from this stamp.
+        await self._enrollments.set_resumed_at(e.enrollment_id, now)
         await _record_lifecycle_event(
             self._enrollment_events,
             academy_id=e.academy_id,

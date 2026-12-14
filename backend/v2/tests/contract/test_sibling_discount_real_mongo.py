@@ -389,8 +389,9 @@ async def test_the_decision_is_frozen_across_orphan_recovery_after_a_sibling_dro
         await real_write(self, **kwargs)
 
     monkeypatch.setattr(MongoMonthlyBillingGenerator, "_dual_write_ledger_invoice", _crash_on_ben)
-    with pytest.raises(RuntimeError):
-        await _repo(real_db).generate_monthly_payments(PERIOD)
+    # G4: the failed row is counted, not fatal to the run.
+    crashed = await _repo(real_db).generate_monthly_payments(PERIOD)
+    assert crashed.failed_rows == 1
     monkeypatch.setattr(MongoMonthlyBillingGenerator, "_dual_write_ledger_invoice", real_write)
     assert await real_db["invoices"].find_one({"invoice_id": f"inv-monthly-enr-b-{PERIOD}"}) is None
 
@@ -403,12 +404,13 @@ async def test_the_decision_is_frozen_across_orphan_recovery_after_a_sibling_dro
 
     assert result.repaired_orphan_keys == 1
     assert await _discount(real_db, acad, "enr-b") == 800
-    # Ben's row from the crashed run; Ava (dropped, offer off) never got one.
+    # Both rows from the crashed run: G4 billed Ava (the full-price child)
+    # after Ben's row failed, instead of aborting the run before her.
     decisions = {
         d["enrollment_id"]: d["discounted"]
         async for d in real_db["sibling_discount_decisions"].find({})
     }
-    assert decisions == {"enr-b": True}
+    assert decisions == {"enr-b": True, "enr-a": False}
 
 
 async def test_the_family_charge_key_is_unchanged_across_a_retry(real_db, acad) -> None:

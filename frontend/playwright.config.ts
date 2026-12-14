@@ -103,6 +103,9 @@ export default defineConfig({
         NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: "",
         BFF_API_ORIGIN: `http://127.0.0.1:${PUBLIC_ACADEMY_STUB_PORT}`,
         BFF_PROXY_SHARED_SECRET: E2E_PROXY_SECRET,
+        // 127.0.0.1 plays the product host (the academy hub at /app);
+        // localhost stays a tenant host for the public-page specs.
+        PUBLIC_PAGE_PLATFORM_HOSTS: "academy.courtmastr.com,courtmastr.com,www.courtmastr.com,127.0.0.1",
       },
     },
   ],

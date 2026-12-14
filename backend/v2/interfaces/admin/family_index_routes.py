@@ -94,6 +94,7 @@ async def list_families(
     class_id: str | None = Query(default=None, max_length=64),
     card_on_file: bool | None = None,
     overdue: bool | None = None,
+    name_missing: bool | None = None,
     sort: Literal["name", "stage", "balance", "children"] = "name",
     order: Literal["asc", "desc"] | None = None,
     page: int = Query(default=1, ge=1),
@@ -118,6 +119,7 @@ async def list_families(
             class_id=class_id,
             card_on_file=card_on_file,
             overdue=overdue,
+            name_missing=name_missing,
             sort=sort,
             descending=None if order is None else order == "desc",
             page=page,
@@ -148,13 +150,14 @@ async def family_record(
     family_id: str,
     claims: AuthClaims = Depends(require_staff_tier("front_desk")),
     services: AdminFamilyIndexServices = Depends(get_admin_family_index),
+    fresh: bool = Query(default=False, description="Skip the 60s cache (after a write)."),
 ) -> AdminFamilyRecordView:
     """One family's index row: stage, children, contact, money (gated).
 
     404 when the id is not a family of this academy: the index is built from
     the caller's own tenant, so another academy's family is never found.
     """
-    index = await _index(services, claims)
+    index = await _index(services, claims, fresh=fresh)
     record = find_family_record(index, family_id)
     if record is None:
         raise HTTPException(status_code=404, detail="family not found")

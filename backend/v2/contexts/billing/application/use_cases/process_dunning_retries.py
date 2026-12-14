@@ -21,6 +21,7 @@ from backend.v2.contexts.billing.domain.dunning import (
     TECHNICAL_FAILURE_CAPPED,
     TECHNICAL_PARK_CAP,
     DunningState,
+    dunning_retry_scope,
 )
 from backend.v2.contexts.billing.domain.events import (
     DunningNoticeRequested,
@@ -333,7 +334,7 @@ class ProcessDunningRetries:
         try:
             raw_result = await self._charge_invoice.execute(
                 invoice.invoice_id,
-                retry_scope=f"dunning-attempt:{state.processing_attempt_no}",
+                retry_scope=dunning_retry_scope(state),
                 check_existing=_key_may_be_forgotten(state, now),
             )
         except Exception as exc:
@@ -376,8 +377,7 @@ class ProcessDunningRetries:
                     [invoice.invoice_id for invoice, _ in members],
                     charge_group_id=group_id,
                     retry_scopes={
-                        invoice.invoice_id: f"dunning-attempt:{state.processing_attempt_no}"
-                        for invoice, state in members
+                        invoice.invoice_id: dunning_retry_scope(state) for invoice, state in members
                     },
                     check_existing=any(_key_may_be_forgotten(s, now) for _, s in members),
                 )

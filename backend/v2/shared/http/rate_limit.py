@@ -42,6 +42,9 @@ _PATH_LIMIT_OVERRIDES: dict[tuple[str, str], tuple[int, int]] = {
     # marketing page a real visitor reloads and shares, so a generous
     # per-client ceiling that still caps scraping and volumetric abuse.
     ("GET", "/api/v2/public/academy"): (120, 60),
+    # Anonymous cross-academy directory (academy picker): the app calls it on
+    # open and as the user types a search, so 60 per client IP per minute.
+    ("GET", "/api/v2/public/directory"): (60, 60),
     # A real family submits the trial form once, maybe a few times while
     # fixing a typo: 10 per client IP per 10 minutes.
     ("POST", "/api/v2/public/trial-requests"): (10, 600),

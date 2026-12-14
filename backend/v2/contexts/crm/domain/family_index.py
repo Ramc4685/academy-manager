@@ -93,6 +93,12 @@ class FamilyRecord:
         return enrolled if len(enrolled) >= 2 else ()
 
     @property
+    def name_missing(self) -> bool:
+        """No parent name, or only the email standing in for one."""
+        name = (self.parent_name or "").strip().casefold()
+        return not name or name == (self.email or "").strip().casefold()
+
+    @property
     def sort_key(self) -> tuple[str, str]:
         return (full_name_key(self.parent_name or self.email or ""), self.family_id)
 

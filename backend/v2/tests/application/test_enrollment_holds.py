@@ -179,6 +179,8 @@ async def test_return_closes_the_billing_deferral_hold_opened() -> None:
     await return_uc.execute("enr-1", actor_id="admin-1")
 
     assert deferrals.closed == [("enr-1", "return_succeeded")]
+    # G5: the daily billing sweep bills the rest of the month from this stamp.
+    assert enrollments.resumed_at == {"enr-1": _clock()}
 
 
 @pytest.mark.asyncio

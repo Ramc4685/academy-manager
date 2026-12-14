@@ -25,6 +25,7 @@ import {
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  updateProfile,
   verifyPasswordResetCode,
   type User,
 } from "firebase/auth";
@@ -32,7 +33,9 @@ import { resolveAuthDomain } from "@/lib/auth/auth-domain";
 import { shouldUseRedirectForGoogleSignIn } from "@/lib/auth/google-sign-in-mode";
 import {
   canUseNativeSignIn,
+  isAppleAccount,
   nativeCredential,
+  nativeSignIn,
   shouldOfferAppleSignIn,
   shouldOfferGoogleSignIn,
   type NativeProvider,
@@ -89,6 +92,7 @@ declare global {
   interface Window {
     __E2E_FIREBASE__?: {
       verificationFailuresRemaining?: number;
+      registeredDisplayName?: string;
     };
   }
 }
@@ -117,9 +121,22 @@ export async function signInWithEmail(email: string, password: string): Promise<
   return user;
 }
 
-export async function registerWithEmail(email: string, password: string): Promise<User> {
-  if (E2E_BYPASS) return fakeE2EUser(email);
+export async function registerWithEmail(
+  email: string,
+  password: string,
+  name: string
+): Promise<User> {
+  if (E2E_BYPASS) {
+    if (typeof window !== "undefined") {
+      window.__E2E_FIREBASE__ = { ...window.__E2E_FIREBASE__, registeredDisplayName: name };
+    }
+    return fakeE2EUser(email);
+  }
   const { user } = await createUserWithEmailAndPassword(auth(), email, password);
+  // The name rides in the token's `name` claim, which registration reads.
+  await updateProfile(user, { displayName: name });
+  // Force a fresh token so the claim is present on the very next call.
+  await user.getIdToken(true);
   return user;
 }
 
@@ -204,9 +221,48 @@ async function signInNatively(provider: NativeProvider): Promise<User> {
   return user;
 }
 
+export interface AppleSignInResult {
+  user: User;
+  /**
+   * The name Apple shared, or one an earlier Apple sign-in stored on the
+   * Firebase account. Null when the user withheld it: never prompt for it.
+   */
+  displayName: string | null;
+}
+
 /** iOS app only; see shouldOfferAppleSignIn. */
-export async function signInWithApple(): Promise<User> {
-  return signInNatively("apple");
+export async function signInWithApple(): Promise<AppleSignInResult> {
+  const { credential, displayName } = await nativeSignIn("apple");
+  const { user } = await signInWithCredential(auth(), credential);
+  // Apple sends the name on the first authorization only. Keep it on the
+  // Firebase account too, so a later registration still has it. Best effort:
+  // the caller forwards it to the backend either way.
+  if (displayName && !user.displayName) {
+    try {
+      await updateProfile(user, { displayName });
+    } catch {
+      // Losing the profile write must not lose the sign-in.
+    }
+  }
+  return { user, displayName: displayName ?? (user.displayName?.trim() || null) };
+}
+
+/**
+ * Whether the signed-in account uses Sign in with Apple, for screens that
+ * would otherwise require a name or email (App Review Guideline 4).
+ *
+ * Waits for Firebase to restore its user first: on a cold app open the API can
+ * authenticate through the BFF cookie before `currentUser` is set.
+ */
+export async function currentUserIsAppleAccount(): Promise<boolean> {
+  if (typeof window === "undefined" || E2E_BYPASS) return false;
+  try {
+    const firebaseAuth = auth();
+    await firebaseAuth.authStateReady();
+    return isAppleAccount(firebaseAuth.currentUser);
+  } catch {
+    return false;
+  }
 }
 
 export async function signInWithGoogle(): Promise<User | null> {

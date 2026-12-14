@@ -103,6 +103,9 @@ const RETIRED_ROUTE_REDIRECTS = [
 
 const config: NextConfig = {
   reactStrictMode: true,
+  // Dev only: e2e serves the academy hub on 127.0.0.1 (the product host there),
+  // and next dev blocks its assets from any origin but localhost by default.
+  allowedDevOrigins: ["127.0.0.1"],
   poweredByHeader: false,
   typedRoutes: true,
   images: {

@@ -42,6 +42,7 @@ class AdminBillingHealthServices(Protocol):
     replay_webhook_event: Any
     get_billing_reconciliation_report: Any
     confirm_legacy_match: Any
+    get_ledger_integrity: Any
 
 
 def get_admin_billing_health(request: Request) -> AdminBillingHealthServices:
@@ -181,6 +182,27 @@ class RefundFailuresDto(BaseModel):
     truncated: bool = False
 
 
+class LedgerIntegrityGapDto(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    #: unallocated_payment | first_month_unpaid | unbilled_enrollment
+    kind: str
+    parent_id: str = ""
+    #: The payment id, or the enrollment id for the two month checks.
+    reference_id: str = ""
+    amount_cents: int = 0
+    period: str | None = None
+    at: datetime | None = None
+
+
+class LedgerIntegrityDto(BaseModel):
+    model_config = {"extra": "ignore"}
+
+    count: int = 0
+    rows: list[LedgerIntegrityGapDto] = Field(default_factory=list)
+    truncated: bool = False
+
+
 class ConnectReadinessResponse(BaseModel):
     model_config = {"extra": "ignore"}
 
@@ -245,6 +267,22 @@ async def get_connect_readiness(
     read = _required(services.get_connect_readiness, "Connect readiness")
     data = await read()
     return ConnectReadinessResponse(**data)
+
+
+# --------------------------------------------------------------------------- #
+# Family bills that look wrong
+# --------------------------------------------------------------------------- #
+@router.get("/billing/ledger-integrity", response_model=LedgerIntegrityDto)
+async def get_ledger_integrity(
+    _claims: AuthClaims = Depends(require_owner()),
+    services: AdminBillingHealthServices = Depends(get_admin_billing_health),
+) -> LedgerIntegrityDto:
+    """Money or months that fell between the cracks: a payment that pays no
+    invoice, a first month quoted at registration but never paid or
+    invoiced, a billed enrollment with no
+    invoice this month. Read on its own because it scans billing history."""
+    read = _required(services.get_ledger_integrity, "Ledger integrity")
+    return LedgerIntegrityDto(**await read())
 
 
 # --------------------------------------------------------------------------- #

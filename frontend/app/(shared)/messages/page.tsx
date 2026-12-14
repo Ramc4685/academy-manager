@@ -3,6 +3,8 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
+import { ACADEMY_SIGN_IN_PATH } from "@/lib/auth/continue-url";
+
 import { SharedShellSkeleton } from "@/components/shared/shell-skeleton";
 import { getCurrentUser } from "@/lib/api/me";
 
@@ -25,7 +27,7 @@ export default function MessagesPage() {
         router.replace(href);
       })
       .catch(() => {
-        if (!cancelled) router.replace("/login");
+        if (!cancelled) router.replace(ACADEMY_SIGN_IN_PATH);
       });
     return () => {
       cancelled = true;

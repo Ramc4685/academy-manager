@@ -75,6 +75,27 @@ def unconfigured_policy_client(admin_seed) -> Iterator[TestClient]:
     yield from _client(admin_seed, "admin-only", requires_owner=None)
 
 
+def _enroll_directly(client: Any) -> str:
+    """Seat a student without the route: a free seat needs the owner, and
+    these tests act as a plain admin."""
+    import asyncio
+
+    from backend.v2.contexts.enrollment.application.use_cases.admin_writes import (
+        EditRosterAddCommand,
+    )
+    from backend.v2.interfaces.admin.deps import get_admin_use_cases
+
+    use_cases = client.app.dependency_overrides[get_admin_use_cases]()
+    enrollment = asyncio.run(
+        use_cases.edit_roster_add.execute(
+            EditRosterAddCommand(
+                session_id="sess-1", student_id="st-1", parent_id="p-1", full_name="Alice"
+            )
+        )
+    )
+    return enrollment.enrollment_id
+
+
 def _enroll(client: TestClient) -> str:
     created = client.post(
         "/api/v2/admin/enrollments",
@@ -83,6 +104,7 @@ def _enroll(client: TestClient) -> str:
             "student_id": "st-1",
             "parent_id": "p-1",
             "full_name": "Alice",
+            "billing_mode": "free",
         },
     )
     assert created.status_code == 200, created.text
@@ -102,7 +124,7 @@ def test_plain_admin_cannot_delete_when_the_policy_requires_owner(
 ) -> None:
     """The #741 hole: this used to return 204 for any admin."""
     client = owner_delete_required_client
-    enrollment_id = _enroll(client)
+    enrollment_id = _enroll_directly(client)
 
     response = _delete(client, enrollment_id)
 
@@ -114,7 +136,7 @@ def test_plain_admin_may_delete_once_the_owner_turns_the_toggle_off(
     owner_delete_open_client,
 ) -> None:
     client = owner_delete_open_client
-    enrollment_id = _enroll(client)
+    enrollment_id = _enroll_directly(client)
 
     response = _delete(client, enrollment_id)
 
@@ -136,7 +158,7 @@ def test_an_unconfigured_policy_keeps_delete_owner_only(unconfigured_policy_clie
     """Default-safe: no composed policy means the domain default (owner-only),
     never an unguarded delete and never a 503 on a route that used to work."""
     client = unconfigured_policy_client
-    enrollment_id = _enroll(client)
+    enrollment_id = _enroll_directly(client)
 
     response = _delete(client, enrollment_id)
 

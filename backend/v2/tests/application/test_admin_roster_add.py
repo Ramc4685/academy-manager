@@ -98,6 +98,7 @@ class FakeSessions:
 class FakeEnrollments:
     rows: dict[str, Enrollment] = field(default_factory=dict)
     create_raises: BaseException | None = None
+    resumed_at: dict[str, datetime] = field(default_factory=dict)
 
     async def create(self, enrollment: Enrollment) -> None:
         if self.create_raises is not None:
@@ -126,6 +127,9 @@ class FakeEnrollments:
 
     async def update_status(self, enrollment_id: str, status: str) -> None:
         self.rows[enrollment_id] = self.rows[enrollment_id].model_copy(update={"status": status})
+
+    async def set_resumed_at(self, enrollment_id: str, resumed_at: datetime) -> None:
+        self.resumed_at[enrollment_id] = resumed_at
 
 
 @dataclass
@@ -637,3 +641,20 @@ async def test_roster_add_succeeds_when_the_welcome_email_fails() -> None:
     # The failure must not have been "compensated" into a released seat: the
     # student really is on the roster.
     assert sessions.release_calls == []
+
+
+# --- first-month billing ------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_roster_add_stamps_created_at_for_the_first_month_sweep() -> None:
+    """A student added after billing_day used to wait a month for an invoice.
+    ``created_at`` is what the daily sweep finds and prorates from;
+    ``enrolled_at`` stays unset so a walk-in still shows on today's class."""
+    sessions, enrollments, students = _seeded()
+    uc = _use_case(sessions, enrollments, students)
+
+    enrollment = await uc.execute(_cmd())
+
+    assert enrollment.created_at is not None
+    assert enrollment.enrolled_at is None

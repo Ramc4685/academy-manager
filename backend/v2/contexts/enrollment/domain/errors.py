@@ -312,3 +312,22 @@ class MissedClassHadAttendance(DomainError):
 
     code = "Enrollment.MissedClassHadAttendance"
     status_code = 409
+
+
+class PayFirstUnavailable(DomainError):
+    """A pay-first roster add cannot price the class (2026-12-08).
+
+    A class with no fee set (``amount_cents`` None) would price the first
+    month at $0 and seat the child free, which is the leak pay-first closes.
+    Staff set the class price, or add the child as free on purpose.
+    """
+
+    code = "Enrollment.PayFirstUnavailable"
+    status_code = 409
+
+
+class StudentPaymentPending(DomainError):
+    """The student already has an unpaid seat hold on this class."""
+
+    code = "Enrollment.StudentPaymentPending"
+    status_code = 409

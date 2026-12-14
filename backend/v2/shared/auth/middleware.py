@@ -15,6 +15,10 @@ SaaS contract (ADR-0007):
    through. Protected routes raise 401 via ``Depends(get_auth_claims)``
    when no claims were attached.
 
+The one exception to step 1 is ``TENANT_INDEPENDENT_PATHS`` (today only the
+anonymous academy directory, ADR-0007 section 6): no tenant is resolved,
+checked or exposed, and no claims are attached.
+
 ``default_academy_id`` is NEVER used by this middleware. If tenant
 resolution fails, no claims are attached; protected routes will 401.
 """
@@ -41,6 +45,12 @@ log = logging.getLogger(__name__)
 
 #: The anonymous public page persona (``interfaces/public``).
 _PUBLIC_PAGE_PREFIX = "/api/v2/public/"
+
+#: Anonymous paths that must answer the same on every host, so no tenant is
+#: resolved, checked or exposed for them (ADR-0007 still holds: they read no
+#: tenant-owned data). ``academy.courtmastr.com`` is both the product host and
+#: a BLNO alias, so resolving here would wrongly tie the directory to BLNO.
+TENANT_INDEPENDENT_PATHS: frozenset[str] = frozenset({"/api/v2/public/directory"})
 
 
 def _public_not_found() -> JSONResponse:
@@ -151,6 +161,14 @@ class TenancyMiddleware(BaseHTTPMiddleware):
         self._primary_academy_id = settings.primary_academy_id
 
     async def dispatch(self, request: Request, call_next: Any) -> Response:
+        # Raw ASGI path, the same one routing matches (``url.path`` is rebuilt).
+        if request.scope["path"] in TENANT_INDEPENDENT_PATHS:
+            request.state.resolved_academy_id = None
+            request.state.auth_error_code = None
+            request.state.tenant_origins = ()
+            passthrough: Response = await call_next(request)
+            return passthrough
+
         # --- 1. Resolve tenant from the request (never from the user) -----
         resolved_academy_id: str | None = None
         if self._resolve_tenant is not None:

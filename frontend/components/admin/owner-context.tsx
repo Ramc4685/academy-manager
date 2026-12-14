@@ -9,20 +9,34 @@ import { createContext, useContext } from "react";
  * hides owner-only controls rather than leaking them.
  */
 const OwnerContext = createContext<boolean>(false);
+// The `admin` persona: front desk and billing staff reach the admin shell
+// without it, and admin-persona routes (user edits) 404 for them.
+const AdminPersonaContext = createContext<boolean>(false);
 
 export function OwnerProvider({
   isOwner,
+  isAdmin = false,
   children,
 }: {
   isOwner: boolean;
+  isAdmin?: boolean;
   children: React.ReactNode;
 }) {
-  return <OwnerContext.Provider value={isOwner}>{children}</OwnerContext.Provider>;
+  return (
+    <OwnerContext.Provider value={isOwner}>
+      <AdminPersonaContext.Provider value={isAdmin}>{children}</AdminPersonaContext.Provider>
+    </OwnerContext.Provider>
+  );
 }
 
 /** True when the signed-in user holds the academy `owner` scope. */
 export function useIsOwner(): boolean {
   return useContext(OwnerContext);
+}
+
+/** True when the signed-in user holds the `admin` persona (not front desk or billing). */
+export function useIsAdminPersona(): boolean {
+  return useContext(AdminPersonaContext);
 }
 
 /**

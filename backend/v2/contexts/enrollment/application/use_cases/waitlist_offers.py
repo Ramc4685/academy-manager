@@ -31,6 +31,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Protocol
 
+from pydantic import BaseModel
+
 from backend.v2.contexts.enrollment.application.ports import (
     EnrollmentEventRepository,
     EnrollmentWriter,
@@ -42,6 +44,12 @@ from backend.v2.contexts.enrollment.application.ports import (
 from backend.v2.contexts.enrollment.application.seat_broker import (
     SeatAcquisition,
     SeatBroker,
+)
+from backend.v2.contexts.enrollment.application.use_cases.pending_seats import (
+    HoldSeatCommand,
+    HoldSeatForPayment,
+    HoldSeatResult,
+    PendingSeatRepository,
 )
 from backend.v2.contexts.enrollment.application.use_cases.promote_from_waitlist import (
     PromoteFromWaitlist,
@@ -69,6 +77,17 @@ Clock = Callable[[], datetime]
 
 class SelfServicePolicyRepository(Protocol):
     async def get_or_default(self) -> ParentSelfServicePolicy: ...
+
+
+class WaitlistConfirmOutcome(BaseModel):
+    """A confirmed offer. ``invoice_id`` set means the seat is held until the
+    family pays it (pay-first, 2026-12-08); the row is not active yet."""
+
+    model_config = {"frozen": True}
+
+    enrollment_id: str
+    invoice_id: str | None = None
+    payment_due_by: datetime | None = None
 
 
 class ConfirmWaitlistOffer:
@@ -108,9 +127,31 @@ class ConfirmWaitlistOffer:
         # parent-initiated confirms (parent_id set) — staff/admin confirms
         # (actor_id, no parent_id) are never gated.
         self._policies = policies
+        self._pay_first: HoldSeatForPayment | None = None
+        self._pending_holds: PendingSeatRepository | None = None
 
     def set_seat_broker(self, seat_broker: SeatBroker) -> None:
         self._seat_broker = seat_broker
+
+    def set_pay_first(self, *, hold: HoldSeatForPayment, holds: PendingSeatRepository) -> None:
+        """Pay-first (2026-12-08): a confirm holds the seat behind the first
+        month's invoice instead of activating the row for free."""
+        self._pay_first = hold
+        self._pending_holds = holds
+
+    async def _pending_outcome(self, entry: WaitlistEntry) -> WaitlistConfirmOutcome | None:
+        if self._pending_holds is None:
+            return None
+        hold = await self._pending_holds.find_pending_for_session_student(
+            entry.session_id, entry.student_id
+        )
+        if hold is None:
+            return None
+        return WaitlistConfirmOutcome(
+            enrollment_id=hold.enrollment_id,
+            invoice_id=hold.invoice_id,
+            payment_due_by=hold.expires_at,
+        )
 
     async def _take_seat(self, entry: WaitlistEntry) -> tuple[bool, SeatAcquisition | None]:
         """The seat a seatless offer never held. Reclaims a hold when the
@@ -146,6 +187,18 @@ class ConfirmWaitlistOffer:
         actor_id: str | None = None,
     ) -> str:
         """Returns the enrollment id. Confirming twice returns the same one."""
+        outcome = await self.confirm(waitlist_id, parent_id=parent_id, actor_id=actor_id)
+        return outcome.enrollment_id
+
+    async def confirm(
+        self,
+        waitlist_id: str,
+        *,
+        parent_id: str | None = None,
+        actor_id: str | None = None,
+    ) -> WaitlistConfirmOutcome:
+        """Claim the offer. With pay-first wired, the seat stays held until
+        the first month's invoice is paid; the outcome names that invoice."""
         if parent_id is not None and self._policies is not None:
             policy = await self._policies.get_or_default()
             if not policy.can_claim_waitlist_offer:
@@ -165,8 +218,11 @@ class ConfirmWaitlistOffer:
             # attempt actually landed. The seat is already taken by this
             # family — creating a second enrollment would double-charge them
             # and double-count the roster.
+            pending = await self._pending_outcome(entry)
+            if pending is not None:
+                return pending
             if existing is not None:
-                return existing.enrollment_id
+                return WaitlistConfirmOutcome(enrollment_id=existing.enrollment_id)
             raise WaitlistOfferNotOpen(f"Waitlist entry {waitlist_id} is already promoted")
         if entry.status == "expired":
             raise WaitlistOfferExpired(f"The offer on {waitlist_id} has expired")
@@ -189,11 +245,14 @@ class ConfirmWaitlistOffer:
         ):
             current = await self._waitlist.get(waitlist_id)
             if current is not None and current.status == "promoted":
+                pending = await self._pending_outcome(entry)
+                if pending is not None:
+                    return pending
                 again = await self._enrollments.find_for_session_student(
                     entry.session_id, entry.student_id
                 )
                 if again is not None:
-                    return again.enrollment_id
+                    return WaitlistConfirmOutcome(enrollment_id=again.enrollment_id)
             if current is not None and current.status == "expired":
                 raise WaitlistOfferExpired(f"The offer on {waitlist_id} has expired")
             raise WaitlistOfferNotOpen(f"Waitlist entry {waitlist_id} is not an open offer")
@@ -214,21 +273,49 @@ class ConfirmWaitlistOffer:
                 raise WaitlistOfferSeatUnavailable(
                     f"No seat is free for waitlist entry {waitlist_id} any more"
                 )
+        held: HoldSeatResult | None = None
         try:
             if existing is not None and existing.status == "active":
                 enrollment = existing
+            elif self._pay_first is not None:
+                # Pay-first: the seat (offer-held or just taken) waits behind
+                # the first month's invoice; ProcessPendingSeats activates the
+                # row (re-using an ended one) when it is paid.
+                held = await self._pay_first.execute(
+                    HoldSeatCommand(
+                        session_id=entry.session_id,
+                        student_id=entry.student_id,
+                        parent_id=entry.parent_id,
+                        source="waitlist_offer",
+                        actor_id=actor_id,
+                        waitlist_id=waitlist_id,
+                        existing_enrollment_id=existing.enrollment_id if existing else None,
+                    )
+                )
+                enrollment = Enrollment(
+                    enrollment_id=held.hold.enrollment_id,
+                    academy_id=academy_id,
+                    session_id=entry.session_id,
+                    student_id=entry.student_id,
+                    status="active",
+                )
             elif existing is not None:
                 await self._enrollments.update_status(existing.enrollment_id, "active")
                 enrollment = existing.model_copy(update={"status": "active"})
             else:
                 # No further seat arithmetic: the offer held this seat since
                 # PromoteFromWaitlist reserved it, or _take_seat just took it.
+                # First-month billing: ``created_at`` prorates the first
+                # month and lets the daily sweep find a row added after
+                # billing_day. Not ``enrolled_at``, which hides the student
+                # from a class that already ended today.
                 enrollment = Enrollment(
                     enrollment_id=str(new_ulid()),
                     academy_id=academy_id,
                     session_id=entry.session_id,
                     student_id=entry.student_id,
                     status="active",
+                    created_at=now,
                 )
                 await self._enrollments.create(enrollment)
         except BaseException:
@@ -238,6 +325,17 @@ class ConfirmWaitlistOffer:
             # and the sweep still owns it after.
             await self._waitlist.transition_status(waitlist_id, expected="promoted", to="offered")
             raise
+
+        if held is not None:
+            if held.activated_enrollment_id is None:
+                return WaitlistConfirmOutcome(
+                    enrollment_id=held.hold.enrollment_id,
+                    invoice_id=held.hold.invoice_id,
+                    payment_due_by=held.hold.expires_at,
+                )
+            # Nothing to pay (a $0 month, or paid at checkout): the hold
+            # activated at once and already recorded the event and alerts.
+            return WaitlistConfirmOutcome(enrollment_id=held.activated_enrollment_id)
 
         await record_promotion(
             entry,
@@ -251,7 +349,7 @@ class ConfirmWaitlistOffer:
             actor_id=actor_id,
             reason="waitlist_offer_confirmed",
         )
-        return enrollment.enrollment_id
+        return WaitlistConfirmOutcome(enrollment_id=enrollment.enrollment_id)
 
 
 class SweepExpiredWaitlistOffers:

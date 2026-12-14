@@ -12,6 +12,8 @@
 
 import type { Route } from "next";
 
+import { NAME_MISSING, isParentNameMissing } from "@/lib/format/parent-name";
+
 import type {
   FamilyIndexChild,
   FamilyIndexParams,
@@ -47,6 +49,7 @@ export interface FamilyIndexState {
   classId: string | null;
   cardOnFile: boolean | null;
   overdue: boolean | null;
+  nameMissing: boolean | null;
   sort: FamilyIndexSort | null;
   order: "asc" | "desc" | null;
 }
@@ -58,12 +61,23 @@ export const EMPTY_FAMILY_INDEX_STATE: FamilyIndexState = {
   classId: null,
   cardOnFile: null,
   overdue: null,
+  nameMissing: null,
   sort: null,
   order: null,
 };
 
 /** The URL keys this view owns. Anything else (`view=`) is left untouched. */
-const OWNED_KEYS = ["q", "scope", "stage", "class_id", "card_on_file", "overdue", "sort", "order"];
+const OWNED_KEYS = [
+  "q",
+  "scope",
+  "stage",
+  "class_id",
+  "card_on_file",
+  "overdue",
+  "name_missing",
+  "sort",
+  "order",
+];
 
 function parseBool(value: string | null): boolean | null {
   if (value === "true") return true;
@@ -96,6 +110,7 @@ export function parseFamilyIndexState(params: URLSearchParams): FamilyIndexState
     classId: classId ? classId.slice(0, 64) : null,
     cardOnFile: parseBool(params.get("card_on_file")),
     overdue: parseBool(params.get("overdue")),
+    nameMissing: parseBool(params.get("name_missing")),
     sort: oneOf(params.get("sort"), SORTS),
     order: oneOf(params.get("order"), ORDERS),
   };
@@ -115,6 +130,7 @@ export function writeFamilyIndexState(
   if (state.classId) next.set("class_id", state.classId);
   if (state.cardOnFile !== null) next.set("card_on_file", String(state.cardOnFile));
   if (state.overdue !== null) next.set("overdue", String(state.overdue));
+  if (state.nameMissing !== null) next.set("name_missing", String(state.nameMissing));
   if (state.sort) next.set("sort", state.sort);
   if (state.order) next.set("order", state.order);
   return next;
@@ -133,6 +149,7 @@ export function toFamilyIndexParams(
     class_id: state.classId ?? undefined,
     card_on_file: state.cardOnFile ?? undefined,
     overdue: state.overdue ?? undefined,
+    name_missing: state.nameMissing ?? undefined,
     sort: state.sort ?? undefined,
     order: state.order ?? undefined,
     page,
@@ -154,6 +171,7 @@ export const FALLBACK_PRESETS: readonly FamilyViewPreset[] = [
   { id: "leaving", label: "Leaving", params: { scope: "leaving" }, money: false },
   { id: "left", label: "Left", params: { scope: "left" }, money: false },
   { id: "no_card", label: "No card", params: { card_on_file: "false" }, money: false },
+  { id: "name_missing", label: "Name missing", params: { name_missing: "true" }, money: false },
 ];
 
 /** The preset-relevant keys of `state`, in the shape a preset's params use. */
@@ -162,6 +180,7 @@ function presetValues(state: FamilyIndexState): Record<string, string | undefine
     scope: state.scope ?? undefined,
     card_on_file: state.cardOnFile === null ? undefined : String(state.cardOnFile),
     overdue: state.overdue === null ? undefined : String(state.overdue),
+    name_missing: state.nameMissing === null ? undefined : String(state.nameMissing),
     class_id: state.classId ?? undefined,
     sort: state.sort ?? undefined,
     order: state.order ?? undefined,
@@ -183,6 +202,8 @@ function applyParam(state: FamilyIndexState, key: string, value: string | null):
       return { ...state, cardOnFile: parseBool(value) };
     case "overdue":
       return { ...state, overdue: parseBool(value) };
+    case "name_missing":
+      return { ...state, nameMissing: parseBool(value) };
     case "class_id":
       return { ...state, classId: value || null };
     case "sort":
@@ -213,7 +234,7 @@ export function togglePreset(state: FamilyIndexState, preset: FamilyViewPreset):
 
 /** "All families": every filter chip off; search, class and sort kept. */
 export function clearFilterChips(state: FamilyIndexState): FamilyIndexState {
-  return { ...state, scope: null, stage: [], cardOnFile: null, overdue: null };
+  return { ...state, scope: null, stage: [], cardOnFile: null, overdue: null, nameMissing: null };
 }
 
 export function hasFilterChips(state: FamilyIndexState): boolean {
@@ -221,7 +242,8 @@ export function hasFilterChips(state: FamilyIndexState): boolean {
     state.scope !== null ||
     state.stage.length > 0 ||
     state.cardOnFile !== null ||
-    state.overdue !== null
+    state.overdue !== null ||
+    state.nameMissing !== null
   );
 }
 
@@ -310,8 +332,10 @@ export function studentHref(studentId: string): Route {
   return `/admin/students/${encodeURIComponent(studentId)}` as Route;
 }
 
+/** The parent's name, or "Name missing" when it is blank or just the email. */
 export function familyDisplayName(family: FamilyIndexRow): string {
-  return family.parent_name?.trim() || family.email?.trim() || "Unnamed family";
+  if (isParentNameMissing(family.parent_name, family.email)) return NAME_MISSING;
+  return family.parent_name?.trim() ?? NAME_MISSING;
 }
 
 const AT_RISK_REASON_COPY: Record<AtRiskReason, string> = {

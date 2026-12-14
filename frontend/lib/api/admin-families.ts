@@ -94,6 +94,13 @@ export interface FamilyEnrollment {
   not_billed?: boolean;
   not_billed_reason?: string | null;
   not_billed_note?: string | null;
+  /** Academy-local days; absent or null when never recorded (legacy rows). */
+  enrolled_on?: string | null;
+  billing_start_on?: string | null;
+  /** Only on an ended class. */
+  ended_on?: string | null;
+  /** A scheduled end-of-period drop on a still-live class. */
+  leaving_on?: string | null;
 }
 
 export interface FamilyStudent {
@@ -531,7 +538,7 @@ export interface FamilyIndexSummary {
   tiles: Partial<Record<FamilyScope, number>>;
   counts_by_stage: Partial<Record<FamilyStage, number>>;
   presets: FamilyViewPreset[];
-  /** Families each non-scope preset keeps, by preset id (`no_card`; `overdue`
+  /** Families each non-scope preset keeps, by preset id (`no_card`, `name_missing`; `overdue`
    * only when money is visible). Optional: older responses omit it. */
   preset_counts?: Partial<Record<string, number>>;
   warnings: string[];
@@ -546,6 +553,7 @@ export interface FamilyIndexParams {
   class_id?: string;
   card_on_file?: boolean;
   overdue?: boolean;
+  name_missing?: boolean;
   sort?: FamilyIndexSort;
   order?: "asc" | "desc";
   page?: number;
@@ -560,6 +568,7 @@ export function familyIndexQueryString(params: FamilyIndexParams): string {
   if (params.class_id) search.set("class_id", params.class_id);
   if (params.card_on_file !== undefined) search.set("card_on_file", String(params.card_on_file));
   if (params.overdue !== undefined) search.set("overdue", String(params.overdue));
+  if (params.name_missing !== undefined) search.set("name_missing", String(params.name_missing));
   if (params.sort) search.set("sort", params.sort);
   if (params.order) search.set("order", params.order);
   if (params.page) search.set("page", String(params.page));
@@ -615,7 +624,7 @@ export interface FamilyRecordView {
 
 export function fetchFamilyRecord(familyId: string): Promise<FamilyRecordView> {
   return apiFetch<FamilyRecordView>(
-    `/admin/families/${encodeURIComponent(familyId)}/record`,
+    withFresh(`/admin/families/${encodeURIComponent(familyId)}/record`, ""),
     { method: "GET" },
   );
 }

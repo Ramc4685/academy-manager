@@ -30,6 +30,17 @@ Single-tenant fallback (``saas_mode=False``)
 
 Fixes #81 (parent registration wrote ``default-academy`` regardless of
 the resolved tenant in SaaS mode).
+
+Sign in with Apple (App Review Guideline 4)
+-------------------------------------------
+Apple hands the parent's name to the app only on the FIRST authorization, and
+never puts it in the ID token, so the client forwards it as
+``display_name_hint`` (accepted for Apple tokens only). Both the hint and the
+token ``name`` claim are cleaned, and for Apple they only fill a blank name,
+never overwrite a real one. A parent who withheld their name is never blocked:
+the account keeps the email fallback and the name stays editable later.
+Apple vouches for the email (private relay addresses included), so an Apple
+registration also counts as a confirmed email.
 """
 
 from __future__ import annotations
@@ -46,10 +57,13 @@ from backend.v2.contexts.identity.application.ports import (
     TokenVerifier,
 )
 from backend.v2.contexts.identity.application.token_claims import (
+    APPLE_SIGN_IN_PROVIDER,
     require_verified_email,
+    sign_in_provider,
 )
 from backend.v2.contexts.identity.domain.errors import InvalidToken, UserInactive
 from backend.v2.contexts.identity.domain.models import AcademyMembership, User
+from backend.v2.contexts.identity.domain.parent_name import real_parent_name
 from backend.v2.shared.events import DomainEvent, Outbox
 from backend.v2.shared.ids import new_ulid
 
@@ -90,7 +104,13 @@ class RegisterPublicParent:
         self._default_academy_id = default_academy_id
         self._saas_mode = saas_mode
 
-    async def execute(self, id_token: str, *, academy_id: str | None = None) -> User:
+    async def execute(
+        self,
+        id_token: str,
+        *,
+        academy_id: str | None = None,
+        display_name_hint: str | None = None,
+    ) -> User:
         try:
             token_claims = await self._verifier.verify(id_token)
         except Exception as exc:
@@ -105,9 +125,11 @@ class RegisterPublicParent:
         if not isinstance(uid, str) or not uid:
             raise InvalidToken("token missing uid")
 
-        display_name = token_claims.get("name")
-        if not isinstance(display_name, str) or not display_name.strip():
-            display_name = email
+        # The sign-up form sets the token ``name`` claim with updateProfile.
+        token_name = real_parent_name(token_claims.get("name"), email)
+        is_apple = sign_in_provider(token_claims) == APPLE_SIGN_IN_PROVIDER
+        # The forwarded hint exists only for Sign in with Apple.
+        hint = real_parent_name(display_name_hint, email) if is_apple else ""
 
         # Tenant resolution. The route is the source of truth for the
         # resolved tenant; we only fall back to default_academy_id in
@@ -124,11 +146,18 @@ class RegisterPublicParent:
         if existing is not None and not existing.is_active:
             raise UserInactive(f"user {existing.user_id} disabled")
 
+        # A client-supplied name may fill a blank (or email-only) name but
+        # never overwrite a real one, staff-entered or captured earlier; the
+        # repository enforces the same rule on write.
+        known = real_parent_name(existing.display_name, existing.email) if existing else ""
+        display_name = known or token_name or hint or email
+
         user = await self._users.ensure_parent_user(
             email=email,
-            display_name=display_name.strip(),
+            display_name=display_name,
             firebase_uid=uid,
             academy_id=target_academy_id,
+            email_confirmed=is_apple,
         )
 
         if self._memberships is not None:

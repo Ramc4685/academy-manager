@@ -80,6 +80,8 @@ export interface PhoneListRowProps {
   /** Accessible name for the actions trigger, e.g. "Actions for Amit Rao". */
   actionsLabel?: string;
   actionsTestId?: string;
+  /** Extra classes on the row, e.g. dimming a row that is history. */
+  className?: string;
   "data-testid"?: string;
 }
 
@@ -94,6 +96,7 @@ export function PhoneListRow({
   contact,
   actionsLabel = "Row actions",
   actionsTestId,
+  className,
   ...rest
 }: PhoneListRowProps) {
   const countryCode = usePhoneCountryCode();
@@ -117,7 +120,7 @@ export function PhoneListRow({
   return (
     <li
       data-testid={rest["data-testid"]}
-      className="flex items-start gap-3 px-4 py-3"
+      className={`flex items-start gap-3 px-4 py-3${className ? ` ${className}` : ""}`}
     >
       {leading ? <div className="shrink-0 pt-1">{leading}</div> : null}
       <div className="min-w-0 flex-1">

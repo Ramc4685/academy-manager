@@ -137,6 +137,7 @@ class FakeNotifier:
         self.result = result
         self.reminders: list[tuple[str, datetime]] = []
         self.no_shows: list[str] = []
+        self.attended: list[str] = []
 
     async def trial_reminder(self, *, trial: TrialRequest, local_start: datetime) -> str:
         self.reminders.append((trial.request_id, local_start))
@@ -144,6 +145,10 @@ class FakeNotifier:
 
     async def trial_no_show(self, *, trial: TrialRequest) -> str:
         self.no_shows.append(trial.request_id)
+        return self.result
+
+    async def trial_attended(self, *, trial: TrialRequest) -> str:
+        self.attended.append(trial.request_id)
         return self.result
 
 
@@ -376,8 +381,10 @@ async def test_no_show_selection() -> None:
     ]
     job = _no_shows(trials, notifier=notifier)
 
-    assert await job.execute(academy_id=ACADEMY_ID, local_now=LOCAL_NOW) == 1
+    # "came" gets the register-and-pay invite instead (pay-first), never a no-show.
+    assert await job.execute(academy_id=ACADEMY_ID, local_now=LOCAL_NOW) == 2
     assert notifier.no_shows == ["due"]
+    assert notifier.attended == ["came"]
 
 
 async def test_a_family_that_rebooked_is_not_nudged() -> None:
@@ -415,3 +422,75 @@ async def test_no_show_switch_off_sends_nothing() -> None:
 
     assert await job.execute(academy_id=ACADEMY_ID, local_now=LOCAL_NOW) == 0
     assert notifier.no_shows == []
+
+
+# --- "Came": invite to register and pay (pay-first, 2026-12-08) -------------
+
+
+class FakeRoster:
+    def __init__(self, on_roster: set[tuple[str, str]] | None = None) -> None:
+        self.on_roster = on_roster or set()
+
+    async def is_on_roster(self, session_id: str, student_id: str) -> bool:
+        return (session_id, student_id) in self.on_roster
+
+
+def _came(request_id: str, *, hours_ago: float, **overrides: Any) -> TrialRequest:
+    return _trial(
+        request_id,
+        status="completed",
+        outcome="came",
+        outcome_at=LOCAL_NOW - timedelta(hours=hours_ago),
+        **overrides,
+    )
+
+
+def _attended_job(trials, *, notifier, roster=None, send_repo=None):
+    return SendTrialNoShowFollowUps(
+        trials=FakeTrials(trials),
+        send_repo=send_repo or FakeSendClaimRepository(),
+        notifier=notifier,
+        switch=FakeSwitch(),
+        roster=roster,
+    )
+
+
+async def test_a_trial_that_came_is_invited_to_register_once() -> None:
+    notifier = FakeNotifier()
+    send_repo = FakeSendClaimRepository()
+    job = _attended_job([_came("t1", hours_ago=20)], notifier=notifier, send_repo=send_repo)
+
+    assert await job.execute(academy_id=ACADEMY_ID, local_now=LOCAL_NOW) == 1
+    assert await job.execute(academy_id=ACADEMY_ID, local_now=LOCAL_NOW) == 0
+    assert notifier.attended == ["t1"]
+    assert notifier.no_shows == []
+
+
+async def test_came_is_not_invited_same_day_or_after_registering() -> None:
+    notifier = FakeNotifier()
+    job = _attended_job(
+        [
+            _came("too-soon", hours_ago=2),
+            _came("registered", hours_ago=20, linked_application_id="app-1"),
+            _came("stale", hours_ago=24 * 40),
+        ],
+        notifier=notifier,
+    )
+
+    assert await job.execute(academy_id=ACADEMY_ID, local_now=LOCAL_NOW) == 0
+    assert notifier.attended == []
+
+
+async def test_came_is_not_invited_when_already_on_the_roster() -> None:
+    trial = _came("t1", hours_ago=20).model_copy(
+        update={"student_ref": "existing_student", "student_id": "kid-1"}
+    )
+    notifier = FakeNotifier()
+    job = _attended_job(
+        [trial],
+        notifier=notifier,
+        roster=FakeRoster({(trial.requested_session_id, "kid-1")}),
+    )
+
+    assert await job.execute(academy_id=ACADEMY_ID, local_now=LOCAL_NOW) == 0
+    assert notifier.attended == []

@@ -85,7 +85,7 @@ class BillingSetupRosterAdapter:
             )
             entries.append(
                 ParentRosterEntry(
-                    parent_id=key, parent_name=name or key, parent_email=email, aliases=aliases
+                    parent_id=key, parent_name=name or "", parent_email=email, aliases=aliases
                 )
             )
         return entries
@@ -126,7 +126,7 @@ class BillingSetupRosterAdapter:
             # contact before a membership/login has been provisioned.
             user = await self._users.get_by_id(parent_id)
         first = docs[0]
-        fallback_name = str(first.get("parent_name") or first.get("guardian_name") or parent_id)
+        fallback_name = str(first.get("parent_name") or first.get("guardian_name") or "")
         fallback_email = first.get("parent_email") or first.get("guardian_email")
         return ParentRosterEntry(
             parent_id=parent_id,

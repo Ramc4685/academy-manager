@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@/components/ds/button";
@@ -140,11 +141,18 @@ function WaitlistEntryCard({
     // must pick it up without a reload.
     void queryClient.invalidateQueries({ queryKey: queryKeys.parent.children() });
   };
+  const router = useRouter();
   const confirmMutation = useMutation({
     mutationFn: () => confirmWaitlistOffer(entry.waitlist_id),
-    onSuccess: () => {
-      onSettled("confirmed");
+    onSuccess: (result) => {
       refresh();
+      if (result.invoice_id) {
+        // Pay first: the seat is held until the first month is paid. The
+        // payments page starts checkout for ?pay=<invoice_id>.
+        router.push(`/parent/payments?pay=${encodeURIComponent(result.invoice_id)}`);
+        return;
+      }
+      onSettled("confirmed");
     },
     // Expired or already-closed: the row's real state has moved on.
     onError: refresh,

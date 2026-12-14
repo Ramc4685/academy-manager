@@ -23,6 +23,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from backend.v2.contexts.identity.domain.parent_name import real_parent_name
+
 
 def identity_aliases(*values: object) -> tuple[str, ...]:
     """Ordered, de-duplicated, falsy-stripped identifiers.
@@ -115,7 +117,9 @@ def parent_alias_set(doc: Mapping[str, Any]) -> ParentAliasSet:
     return ParentAliasSet(
         canonical_id=canonical,
         aliases=aliases,
-        display_name=_opt("display_name") or _opt("name"),
+        # A name that is just the email is the old sign-up fallback: missing.
+        display_name=real_parent_name(_opt("display_name") or _opt("name"), doc.get("email"))
+        or None,
         email=_opt("email"),
         phone=_opt("phone"),
         home_academy_id=_opt("academy_id"),

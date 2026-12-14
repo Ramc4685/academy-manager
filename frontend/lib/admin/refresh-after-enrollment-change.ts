@@ -23,6 +23,8 @@ export function refreshAfterEnrollmentChange(
     ...(studentId ? [queryKeys.admin.studentDetail(studentId)] : []),
     ...(parentId ? [queryKeys.admin.familySiblingDiscount(parentId)] : []),
     ["admin", "enrollments"],
+    // A pay-first add holds a seat instead of adding a row.
+    ["admin", "pending-seats"],
     ["admin", "session"],
     ["admin", "sessions"],
     queryKeys.admin.families(),

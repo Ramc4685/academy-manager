@@ -172,11 +172,24 @@ export async function enroll(
   sessionId: string,
   family: SeededFamily,
 ): Promise<string> {
+  // Pay first: the front desk takes the prorated first month now (as at the
+  // desk), so the row is live with this month's invoice already paid. The
+  // monthly-cycle journeys bill from next month on.
+  const quote: { amount_due_cents: number } = await api(
+    request,
+    adminToken,
+    "POST",
+    "/admin/enrollments/quote",
+    { session_id: sessionId, student_id: family.studentId },
+  );
   const row: { enrollment_id: string } = await api(request, adminToken, "POST", "/admin/enrollments", {
     session_id: sessionId,
     student_id: family.studentId,
     parent_id: family.parentId,
     full_name: family.studentName,
+    billing_mode: "record_payment",
+    payment_method: "cash",
+    amount_received_cents: quote.amount_due_cents,
   });
   return row.enrollment_id;
 }

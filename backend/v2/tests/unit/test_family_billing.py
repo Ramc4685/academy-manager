@@ -635,3 +635,61 @@ def test_cross_year_is_judged_in_the_academy_zone() -> None:
 
 def test_legacy_pause_without_dates_says_review_required() -> None:
     assert _pause_summary(_OCT1_EVENING_CENTRAL, {}) == "Hannah paused · review required"
+
+
+# --- Family page dates: joined, billing from, left, leaving -------------------
+
+
+def _dated_view(*enrollments: EnrollmentFacts) -> list[dict]:
+    facts = _facts(
+        students=(
+            StudentFacts(student_id="s-1", name="Arjun", status="active", enrollments=enrollments),
+        )
+    )
+    view = build_family_billing_view(
+        facts, timezone="America/Chicago", generated_at=NOW, today=TODAY
+    )
+    return view["students"][0]["enrollments"]
+
+
+def test_enrollment_dates_are_academy_local_days() -> None:
+    # 02:00 UTC on Sep 4 is still Sep 3 in Chicago.
+    [row] = _dated_view(
+        _enrollment(
+            enrolled_at=datetime(2026, 9, 4, 2, 0, tzinfo=UTC),
+            billing_start_at=datetime(2026, 10, 1, 5, 0, tzinfo=UTC),
+        )
+    )
+    assert row["enrolled_on"] == "2026-09-03"
+    assert row["billing_start_on"] == "2026-10-01"
+    assert row["ended_on"] is None
+    assert row["leaving_on"] is None
+
+
+def test_ended_class_carries_its_end_day_and_a_live_one_its_leaving_day() -> None:
+    left, leaving = _dated_view(
+        _enrollment(
+            eid="e-left",
+            status="withdrawn",
+            ended_at=datetime(2026, 8, 20, 15, 0, tzinfo=UTC),
+            leaving_at=datetime(2026, 9, 1, 5, 0, tzinfo=UTC),
+        ),
+        _enrollment(
+            eid="e-leaving",
+            ended_at=datetime(2026, 1, 5, 15, 0, tzinfo=UTC),
+            leaving_at=datetime(2026, 10, 1, 4, 59, tzinfo=UTC),
+        ),
+    )
+    assert (left["ended_on"], left["leaving_on"]) == ("2026-08-20", None)
+    # A stale end stamp on a live (re-activated) class is not "left".
+    assert (leaving["ended_on"], leaving["leaving_on"]) == (None, "2026-09-30")
+
+
+def test_legacy_row_with_no_dates_shows_none() -> None:
+    [row] = _dated_view(_enrollment())
+    assert [row[k] for k in ("enrolled_on", "billing_start_on", "ended_on", "leaving_on")] == [
+        None,
+        None,
+        None,
+        None,
+    ]

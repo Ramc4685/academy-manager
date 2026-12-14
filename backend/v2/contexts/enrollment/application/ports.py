@@ -197,6 +197,11 @@ class EnrollmentWriter(Protocol):
         self, enrollment_id: str, enrolled_at: datetime
     ) -> None: ...
 
+    async def set_resumed_at(self, enrollment_id: str, resumed_at: datetime) -> None:
+        """Stamp the paused/held -> active moment. Billing's daily sweep bills
+        the rest of that month from it when the month went unbilled (G5)."""
+        ...
+
     async def mark_withdrawn_if_open(
         self, enrollment_id: str, *, withdrawal_date: datetime
     ) -> Enrollment | None:

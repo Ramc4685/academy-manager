@@ -85,6 +85,7 @@ TENANT_OWNED_COLLECTIONS = {
     "waiver_acceptances",
     "waiver_versions",
     "waivers",
+    "pending_seats",
     "waitlist",
     # skill pathway collections
     "skill_programs",

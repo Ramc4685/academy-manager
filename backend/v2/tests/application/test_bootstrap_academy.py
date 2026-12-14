@@ -96,6 +96,8 @@ async def test_bootstrap_creates_tenant_owner_membership_and_defaults() -> None:
     assert academy["owner_email"] == "owner@example.com"
     # Row 13: every academy bootstrapped today is badminton by default.
     assert academy["sport"] == "badminton"
+    assert academy["public_page"] == {"directory_listed": True}
+    assert academy["directory_listing_independent"] is True
 
     owner = store.users["owner@example.com"]
     assert owner["email"] == "owner@example.com"

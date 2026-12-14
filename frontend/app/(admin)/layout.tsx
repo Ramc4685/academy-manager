@@ -43,6 +43,7 @@ import { TenantSwitcher } from "@/components/admin/tenant-switcher";
 import { PersonaSwitcher } from "@/components/persona/persona-switcher";
 import { AccessDeniedNotice } from "@/components/persona/access-denied-notice";
 import { AuthUnavailableScreen } from "@/components/persona/auth-unavailable";
+import { SwitchAcademyLink } from "@/components/academy-hub/switch-academy-link";
 import { PersonaLogoutButton } from "@/components/persona/logout-button";
 import { ShellBackButton } from "@/components/persona/back-button";
 
@@ -127,7 +128,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <TenantProvider>
-      <OwnerProvider isOwner={auth.isOwner}>
+      <OwnerProvider isOwner={auth.isOwner} isAdmin={auth.user?.roles.includes("admin") ?? false}>
       <AcademyZoneProvider timezone={academyQuery.data?.timezone}>
     <ToastProvider>
       <TenantChangeInvalidator />
@@ -406,6 +407,7 @@ function SidebarAccountSection({ name, role }: { name: string; role: string }) {
     >
       <PersonaSwitcher current="admin" variant="dark" />
       <TenantSwitcher variant="dark" />
+      <SwitchAcademyLink className="flex w-full min-h-touch items-center justify-center rounded-md border border-white/20 bg-white/10 px-3 text-[13px] font-semibold text-white hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/40" />
       <PersonaLogoutButton
         className="w-full min-h-touch rounded-md border border-white/20 bg-white/10 px-3 text-[13px] font-semibold text-white hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/40"
       />

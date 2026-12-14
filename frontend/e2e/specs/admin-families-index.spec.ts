@@ -245,3 +245,58 @@ test.describe("Families money per staff tier (L2b, #553)", () => {
     expect(errors, errors.join("\n")).toEqual([]);
   });
 });
+
+test.describe("missing parent names", () => {
+  const EMAIL_ONLY = familyIndexRow({
+    family_id: "parent-3",
+    parent_name: "kq.home@example.test",
+    email: "kq.home@example.test",
+  });
+
+  test("an email-only name reads Name missing, filters, and Add name saves via the audited edit", async ({
+    page,
+  }) => {
+    const errors = collectConsoleErrors(page);
+    installTenantGuard(page);
+    await stubShell(page);
+    const lists: URL[] = [];
+    await stubFamilyIndex(page, {
+      families: (url) =>
+        url.searchParams.get("name_missing") === "true" ? [EMAIL_ONLY] : [WITH_CHILD, EMAIL_ONLY],
+      presetCounts: { no_card: 0, name_missing: 1 },
+      onList: (req) => lists.push(new URL(req.url())),
+    });
+    const edits: Record<string, unknown>[] = [];
+    await page.route("**/api/v2/admin/users/parent-3", (route) => {
+      if (route.request().method() !== "PATCH") return route.fallback();
+      edits.push(route.request().postDataJSON() as Record<string, unknown>);
+      return fulfillJson(route, {
+        user_id: "parent-3",
+        email: "kq.home@example.test",
+        display_name: "Kira Quill",
+        roles: ["parent"],
+        status: "active",
+        login_invite: { status: "not_needed" },
+      });
+    });
+
+    await page.goto("/admin/families");
+    await expect(page.getByTestId("admin-families-row-parent-3")).toContainText("Name missing");
+    await expect(page.getByTestId("admin-families-preset-name_missing-count")).toHaveText("1");
+
+    await page.getByTestId("admin-families-preset-name_missing").click();
+    await expect
+      .poll(() => lists.some((u) => u.searchParams.get("name_missing") === "true"))
+      .toBe(true);
+    await expect(page.getByTestId("admin-families-row-parent-1")).toHaveCount(0);
+
+    await page.getByTestId("admin-families-add-name-parent-3").first().click();
+    await expect(page.getByTestId("edit-parent-name-reason")).toHaveValue("Corrected parent name");
+    await page.getByTestId("edit-parent-name-input").fill("  Kira   Quill ");
+    await page.getByTestId("edit-parent-name-save").click();
+    await expect.poll(() => edits.length).toBe(1);
+    expect(edits[0]).toEqual({ display_name: "Kira Quill", reason: "Corrected parent name" });
+    await expect(page.getByTestId("edit-parent-name-form")).toHaveCount(0);
+    expect(errors, errors.join("\n")).toEqual([]);
+  });
+});

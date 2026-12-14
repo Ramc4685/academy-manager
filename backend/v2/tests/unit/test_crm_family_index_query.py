@@ -245,3 +245,18 @@ def test_not_billed_children_leave_the_tiles_without_moving_a_family() -> None:
 
     assert summary.tiles == {"active": 1, "leaving": 0, "left": 0}
     assert summary.not_billed_families == 2
+
+
+def test_name_missing_filter_keeps_blank_and_email_only_names() -> None:
+    index = FamilyIndex(
+        academy_id="acad-test",
+        generated_at=NOW,
+        families=(
+            _family("u-named", "Testparent Named", email="named@example.test"),
+            _family("u-email", "Mail@Example.test", email="mail@example.test"),
+            _family("u-blank", "  ", email="blank@example.test"),
+        ),
+    )
+    page = query_family_index(index, FamilyIndexQuery(name_missing=True), money_visible=True)
+    assert sorted(_ids(page)) == ["u-blank", "u-email"]
+    assert summarize_family_index(index).name_missing_families == 2

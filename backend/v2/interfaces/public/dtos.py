@@ -245,8 +245,31 @@ class PublicCertificateDto(BaseModel):
     issued_on: date
 
 
+class PublicDirectoryEntryDto(BaseModel):
+    """One academy in the cross-academy directory: name and logo to show,
+    ``host`` to open. Never an id, contact detail or setting."""
+
+    slug: str
+    name: str
+    logo_url: str | None = None
+    #: Raw sport value (e.g. ``badminton``); the client capitalises it.
+    sport: str
+    #: Null until academies carry a city (nothing writes ``academies.city`` yet).
+    city: str | None = None
+    #: The academy's canonical public host (no scheme), e.g.
+    #: ``demo-academy.courtmastr.com``.
+    host: str
+
+
+class PublicDirectoryPageDto(BaseModel):
+    items: list[PublicDirectoryEntryDto]
+    #: Opaque; pass back as ``cursor`` for the next page. Null on the last page.
+    next_cursor: str | None = None
+
+
 #: Every model the public persona can serialise, for the no-leak test.
 PUBLIC_RESPONSE_MODELS: tuple[type[BaseModel], ...] = (
+    PublicDirectoryPageDto,
     PublicAcademyPageDto,
     PublicAcademyNotPublishedDto,
     PublicTrialRequestAckDto,

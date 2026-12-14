@@ -77,3 +77,22 @@ describe("onboarding resume step", () => {
     expect(onboardingSearch("?child=stu_1", "app-1", "waiver")).toBe("?child=stu_1&application=app-1&step=waiver");
   });
 });
+
+describe("Sign in with Apple parent step (App Review Guideline 4)", () => {
+  const phoneOnly = { ...parent, first_name: "", last_name: "" };
+
+  it("does not hold an Apple parent on the parent step for a missing name", () => {
+    const a = app({ parent_profile: phoneOnly });
+    expect(firstIncompleteStep(a, { parentNameOptional: true })).toBe("child");
+    expect(resumeStep(a, null, { parentNameOptional: true })).toBe("child");
+  });
+
+  it("still requires the phone for an Apple parent", () => {
+    const a = app({ parent_profile: { ...phoneOnly, phone: "" } });
+    expect(firstIncompleteStep(a, { parentNameOptional: true })).toBe("parent");
+  });
+
+  it("keeps requiring the name for other providers", () => {
+    expect(firstIncompleteStep(app({ parent_profile: phoneOnly }))).toBe("parent");
+  });
+});

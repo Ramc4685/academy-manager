@@ -330,6 +330,7 @@ export function BillingTab({
       )}
       <StudentsPanel
         students={view.students}
+        today={view.today}
         isOwner={isOwner}
         onBillPeriod={(enrollmentId) => setBillEnrollmentId(enrollmentId)}
       />

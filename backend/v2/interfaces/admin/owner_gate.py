@@ -121,6 +121,7 @@ OWNER_ONLY_ROUTE_PATHS: Final[frozenset[tuple[str, str]]] = frozenset(
         # tier as Reports and Payouts (spec 2026-09-07 §2). Admins who could
         # open Billing Health before this change now get a 404.
         ("GET", f"{_ADMIN}/billing/connect-readiness"),
+        ("GET", f"{_ADMIN}/billing/ledger-integrity"),
         # plan_routes.py — what the academy pays CourtMastr (Phase 2 A2).
         ("GET", f"{_ADMIN}/billing/plan"),
         ("POST", f"{_ADMIN}/billing/plan/checkout"),
@@ -407,6 +408,21 @@ def ensure_owner_for_currency_change(claims: AuthClaims) -> None:
 
     if "owner" not in claims.roles:
         raise HTTPException(status_code=403, detail=CURRENCY_CHANGE_FORBIDDEN)
+
+
+DIRECTORY_LISTING_FORBIDDEN: Final[str] = (
+    "Only the academy owner can list the academy in the CourtMastr directory."
+)
+
+
+def ensure_owner_for_directory_listing(claims: AuthClaims) -> None:
+    """Only an owner may list (or unlist) the academy in the cross-academy
+    directory: it publishes the academy's name and logo to strangers outside
+    its own host. Called whenever the request carries the key. Same 403 contract as :func:`ensure_owner_for_price_change`.
+    """
+
+    if "owner" not in claims.roles:
+        raise HTTPException(status_code=403, detail=DIRECTORY_LISTING_FORBIDDEN)
 
 
 def ensure_owner_for_payment_instructions(claims: AuthClaims) -> None:

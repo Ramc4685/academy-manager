@@ -860,6 +860,10 @@ class WaitlistOfferConfirmation(BaseModel):
 
     waitlist_id: str
     enrollment_id: str
+    #: Pay-first (2026-12-08): set when the seat is held until this invoice is
+    #: paid; the app sends the family to pay it. None means already active.
+    invoice_id: str | None = None
+    payment_due_by: datetime | None = None
 
 
 class ParentWaitlistEntryView(BaseModel):

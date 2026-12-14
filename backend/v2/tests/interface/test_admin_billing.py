@@ -96,12 +96,13 @@ def _invoice_line(
     invoice_id: str = "inv-1",
     amount_cents: int,
     description: str = "Line item",
+    line_type: str = "fee",
 ) -> InvoiceLine:
     return InvoiceLine(
         line_id=line_id,
         academy_id="acad",
         invoice_id=invoice_id,
-        line_type="fee",
+        line_type=line_type,
         description=description,
         quantity=1,
         unit_amount_cents=amount_cents,
@@ -149,6 +150,17 @@ class _FakeLedger:
                 continue
             return invoice
         return None
+
+    async def list_invoices_for_enrollment_period(
+        self, enrollment_id: str, period: str, *, statuses: set[str]
+    ) -> list[LedgerInvoice]:
+        return [
+            invoice
+            for invoice in reversed(list(self.invoices.values()))
+            if invoice.enrollment_id == enrollment_id
+            and invoice.period == period
+            and invoice.status in statuses
+        ]
 
     async def get_lines_for_invoice(self, invoice_id: str) -> list[InvoiceLine]:
         return [line for line in self.lines.values() if line.invoice_id == invoice_id]
@@ -1824,6 +1836,51 @@ def test_bill_enrollment_period_rejects_a_second_invoice_for_the_period(admin_cl
     assert len(ledger.invoices) == 1
 
 
+def _bill_target() -> EnrollmentBillingTarget:
+    return EnrollmentBillingTarget(
+        enrollment_id="enroll-1",
+        academy_id="acad",
+        student_id="student-1",
+        parent_id="parent-1",
+        monthly_price_cents=12_000,
+    )
+
+
+def test_bill_enrollment_period_fills_in_a_blank_draft_for_the_period(admin_client):
+    """G1/G3: a draft left blank (an earlier attempt that died before its
+    tuition line, or one an admin opened) used to refuse the bill for good."""
+    blank = _invoice(status="draft", subtotal_cents=0, total_cents=0, balance_due_cents=0)
+    ledger = _FakeLedger(invoices=[blank])
+    _override_bill_enrollment_period(admin_client, ledger, _bill_target())
+
+    response = admin_client.post(
+        "/api/v2/admin/enrollments/enroll-1/invoices/bill-period",
+        json={"period": "2026-06", "due_date": "2026-06-30"},
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["invoice_id"] == "inv-1"
+    assert response.json()["total_cents"] == 12_000
+    assert len(ledger.invoices) == 1
+
+
+def test_bill_enrollment_period_bills_past_a_gear_only_invoice(admin_client):
+    ledger = _FakeLedger(invoices=[_invoice(status="open")])
+    ledger.lines["line-gear"] = _invoice_line(
+        line_id="line-gear", amount_cents=7_000, line_type="equipment"
+    )
+    _override_bill_enrollment_period(admin_client, ledger, _bill_target())
+
+    response = admin_client.post(
+        "/api/v2/admin/enrollments/enroll-1/invoices/bill-period",
+        json={"period": "2026-06", "due_date": "2026-06-30"},
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["invoice_id"] != "inv-1"
+    assert response.json()["total_cents"] == 12_000
+
+
 def test_bill_enrollment_period_applies_the_active_recurring_discount(admin_client):
     ledger = _FakeLedger()
     _override_bill_enrollment_period(
@@ -2315,3 +2372,42 @@ def test_owner_can_still_void_an_open_invoice(admin_client):
 
     assert response.status_code == 200, response.text
     assert ledger.invoices["inv-1"].status == "void"
+
+
+def test_bill_enrollment_period_refuses_when_tuition_was_typed_as_a_fee(admin_client):
+    """The student-page add-line dialog defaults to "fee": hand-billed tuition
+    typed that way still holds the month (no second tuition invoice)."""
+    ledger = _FakeLedger(invoices=[_invoice(status="open")])
+    ledger.lines["line-fee"] = _invoice_line(line_id="line-fee", amount_cents=12_000)
+    _override_bill_enrollment_period(admin_client, ledger, _bill_target())
+
+    response = admin_client.post(
+        "/api/v2/admin/enrollments/enroll-1/invoices/bill-period",
+        json={"period": "2026-06", "due_date": "2026-06-30"},
+    )
+
+    assert response.status_code == 409, response.text
+
+
+def test_bill_enrollment_period_sees_tuition_behind_a_newer_gear_invoice(admin_client):
+    """The month's tuition, then a gear invoice added later: still a 409."""
+    ledger = _FakeLedger(
+        invoices=[
+            _invoice(invoice_id="inv-tuition", status="open"),
+            _invoice(invoice_id="inv-gear", status="open"),
+        ]
+    )
+    ledger.lines["l1"] = _invoice_line(
+        line_id="l1", invoice_id="inv-tuition", amount_cents=12_000, line_type="tuition"
+    )
+    ledger.lines["l2"] = _invoice_line(
+        line_id="l2", invoice_id="inv-gear", amount_cents=7_000, line_type="equipment"
+    )
+    _override_bill_enrollment_period(admin_client, ledger, _bill_target())
+
+    response = admin_client.post(
+        "/api/v2/admin/enrollments/enroll-1/invoices/bill-period",
+        json={"period": "2026-06", "due_date": "2026-06-30"},
+    )
+
+    assert response.status_code == 409, response.text

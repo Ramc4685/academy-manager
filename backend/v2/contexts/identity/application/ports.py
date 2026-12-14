@@ -57,10 +57,21 @@ class PublicParentRegistrationRepository(UserRepository, Protocol):
     default. For an existing user, the implementation MUST NOT overwrite
     the original ``academy_id``; multi-tenant access is carried by
     ``AcademyMembership`` rows added separately by the calling use case.
+
+    ``email_confirmed=True`` means the identity provider itself vouched for
+    the address (Sign in with Apple), so the account must not ask the parent
+    to confirm it. The implementation stamps ``email_confirmed_at`` when it
+    is not already set and never clears an existing stamp.
     """
 
     async def ensure_parent_user(
-        self, *, email: str, display_name: str, firebase_uid: str, academy_id: str
+        self,
+        *,
+        email: str,
+        display_name: str,
+        firebase_uid: str,
+        academy_id: str,
+        email_confirmed: bool = False,
     ) -> User: ...
 
 

@@ -1,0 +1,26 @@
+diff --git a/capacitor/src/main/java/com/getcapacitor/Bridge.java b/capacitor/src/main/java/com/getcapacitor/Bridge.java
+index 0aa27d39ee482b8cb84d0eb97f14e73feb2f14d3..13d399eeebc29fc47289db0438978ff369b2f966 100644
+--- a/capacitor/src/main/java/com/getcapacitor/Bridge.java
++++ b/capacitor/src/main/java/com/getcapacitor/Bridge.java
+@@ -266,7 +266,20 @@ public class Bridge {
+         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+             String allowedOrigin = Uri.parse(appUrl).buildUpon().path(null).fragment(null).clearQuery().build().toString();
+             try {
+-                WebViewCompat.addDocumentStartJavaScript(webView, injector.getScriptString(), Collections.singleton(allowedOrigin));
++                Set<String> documentOrigins = new HashSet<>(Collections.singleton(allowedOrigin));
++                String appUserAgent = config.getAppendedUserAgentString();
++                if (appUserAgent != null && appUserAgent.contains("CourtMastrHub/1")) {
++                    // Capacitor #8661: extend the document-start bridge only to
++                    // our approved academy pages, never every navigation host.
++                    for (String academyOrigin : Arrays.asList(
++                        "https://academy.courtmastr.com",
++                        "https://blno-academy.courtmastr.com",
++                        "https://demo-academy.courtmastr.com"
++                    )) {
++                        if (allowedOriginRules.contains(academyOrigin)) documentOrigins.add(academyOrigin);
++                    }
++                }
++                WebViewCompat.addDocumentStartJavaScript(webView, injector.getScriptString(), documentOrigins);
+                 injector = null;
+             } catch (IllegalArgumentException ex) {
+                 Logger.warn("Invalid url, using fallback");

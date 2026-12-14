@@ -8,18 +8,22 @@
  * redirect that bounces a just-authenticated parent off the academy's domain.
  */
 
-const FALLBACK_PATH = "/login";
+/** Keep academy-specific handoffs on the current host, including the BLNO alias. */
+export const ACADEMY_SIGN_IN_PATH = "/login?from=academy";
 
 export function safeContinuePath(continueUrl: string | null | undefined, origin: string): string {
-  if (!continueUrl) return FALLBACK_PATH;
+  if (!continueUrl) return ACADEMY_SIGN_IN_PATH;
   try {
     const target = new URL(continueUrl, origin);
-    if (target.origin !== origin) return FALLBACK_PATH;
+    if (target.origin !== origin) return ACADEMY_SIGN_IN_PATH;
     const path = `${target.pathname}${target.search}${target.hash}`;
     // `//evil.com` would be read as protocol-relative if ever re-resolved.
-    if (!path.startsWith("/") || path.startsWith("//")) return FALLBACK_PATH;
+    if (!path.startsWith("/") || path.startsWith("//")) return ACADEMY_SIGN_IN_PATH;
+    if (target.pathname === "/login" && !target.search) {
+      return `${ACADEMY_SIGN_IN_PATH}${target.hash}`;
+    }
     return path;
   } catch {
-    return FALLBACK_PATH;
+    return ACADEMY_SIGN_IN_PATH;
   }
 }

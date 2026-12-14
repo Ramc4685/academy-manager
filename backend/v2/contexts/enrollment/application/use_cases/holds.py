@@ -328,6 +328,9 @@ class ReturnFromHold:
                 status=e.status,
             )
         now = self._now()
+        # G5: the held month went unbilled (a deferral covered it); the daily
+        # billing sweep bills the rest of it from this stamp.
+        await self._enrollments.set_resumed_at(enrollment_id, now)
         billing = await _sync_billing(
             self._billing_sync,
             enrollment_id=enrollment_id,

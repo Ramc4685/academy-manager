@@ -13,9 +13,11 @@ import {
   clearPersonaHintCookie,
   setPersonaHintCookie,
 } from "@/lib/auth/persona-hint-cookie";
-import { loginPathForError, shouldSelfRegister } from "@/lib/auth/login-error";
-import { registerPublicParent } from "@/lib/api/registration";
+import { loginPathForError } from "@/lib/auth/login-error";
+import { selfRegisterIfEligible } from "@/lib/auth/post-login-self-register";
 import { isAuthRejection, withTransientRetry } from "@/lib/auth/me-failure";
+import { ACADEMY_HUB_URL } from "@/lib/academy-hub/targets";
+import { canUseAcademyHub } from "@/lib/use-native-app";
 
 export default function PostLoginPage() {
   const router = useRouter();
@@ -28,7 +30,9 @@ export default function PostLoginPage() {
         if (!user) {
           clearBffIdentityCookie();
           clearPersonaHintCookie();
-          router.replace("/login");
+          // An app build that can open the hub starts there when signed out.
+          if (canUseAcademyHub()) window.location.replace(ACADEMY_HUB_URL);
+          else router.replace("/login");
           return;
         }
 
@@ -51,14 +55,13 @@ export default function PostLoginPage() {
             replaceLocation(router, postLoginDestination(readReturnToParam(), currentUser.roles));
           })
           .catch(async (err: unknown) => {
-            if (shouldSelfRegister(err, user)) {
-              try {
-                await registerPublicParent();
+            try {
+              if (await selfRegisterIfEligible(err, user)) {
                 replaceLocation(router, "/parent/onboarding");
                 return;
-              } catch (registerErr: unknown) {
-                err = registerErr;
               }
+            } catch (registerErr: unknown) {
+              err = registerErr;
             }
             if (isAuthRejection(err)) {
               // 401/403: the backend rejected this session — treat as a real

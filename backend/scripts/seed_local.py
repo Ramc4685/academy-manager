@@ -1526,6 +1526,10 @@ async def main() -> None:
                 "contact_phone": None,
                 "hours_text": "Wed 6:15pm–7:30pm · Thu 6:00pm–9:30pm",
                 "address": None,
+                # Servable, and listed in the academy directory (owner
+                # decision 2026-12-07; shows once the public page is published).
+                "status": "active",
+                "public_page.directory_listed": True,
                 "created_at": utcnow(),
                 "updated_at": utcnow(),
             }

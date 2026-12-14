@@ -1328,6 +1328,9 @@ class FakeEnrollmentWriter:
         if e is not None:
             self.rows[enrollment_id] = e.model_copy(update={"status": status})
 
+    async def set_resumed_at(self, enrollment_id, resumed_at):
+        return None
+
     async def mark_withdrawn_if_open(self, enrollment_id, *, withdrawal_date):
         # Mirrors the Mongo CAS: only active/paused flip; returns the pre-image.
         before = self.rows.get(enrollment_id)

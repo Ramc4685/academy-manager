@@ -2607,7 +2607,7 @@ test.describe("Rally admin shell", () => {
     await page.getByRole("button", { name: "Add to roster" }).click();
 
     // The dialog opened...
-    await expect(page.getByRole("button", { name: "Enroll" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send payment link" })).toBeVisible();
     // ...and the page did NOT fall through to app/error.tsx.
     await expect(page.getByTestId("admin-session-detail")).toBeVisible();
     await expect(page.getByText("Something went wrong")).toHaveCount(0);

@@ -31,6 +31,7 @@ async def test_an_academy_with_no_public_page_key_reads_the_defaults() -> None:
     settings = await GetPublicPageSettings(repo).execute(ACADEMY)
     assert settings.model_dump() == {
         "published": False,
+        "directory_listed": False,
         "show_price": True,
         "show_availability": True,
         "price_period_default": "month",

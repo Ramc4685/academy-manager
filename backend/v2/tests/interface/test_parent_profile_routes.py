@@ -56,6 +56,7 @@ class _FakeUseCases:
 
     def __init__(self) -> None:
         self.update_child_calls: list[tuple[str, str, Any]] = []
+        self.confirm_calls: list[str] = []
 
     async def get_parent_profile(self, parent_id: str) -> dict[str, Any] | None:
         return _profile_payload()
@@ -64,6 +65,7 @@ class _FakeUseCases:
         return _profile_payload(phone=request.phone)
 
     async def confirm_parent_email(self, parent_id: str) -> dict[str, Any] | None:
+        self.confirm_calls.append(parent_id)
         payload = _profile_payload()
         payload["email_confirmed"] = True
         return payload
@@ -77,12 +79,21 @@ class _FakeUseCases:
         return _profile_payload()
 
 
-def _parent_claims(user_id: str = "parent-1") -> AuthClaims:
+def _parent_claims(
+    user_id: str = "parent-1",
+    provider: str | None = None,
+    *,
+    token_email: str | None = "parent@example.com",
+    token_email_verified: bool = True,
+) -> AuthClaims:
     return AuthClaims(
         user_id=user_id,
         email=f"{user_id}@example.com",
         academy_id="acad",
         roles=("parent",),
+        sign_in_provider=provider,
+        token_email=token_email,
+        token_email_verified=token_email_verified,
     )
 
 
@@ -182,3 +193,65 @@ def test_patch_child_rejects_future_date_of_birth(client: TestClient) -> None:
     )
 
     assert response.status_code == 422
+
+
+def test_get_profile_confirms_email_for_verified_apple_session(use_cases: _FakeUseCases) -> None:
+    """Sign in with Apple vouches for the email (App Review Guideline 4): an
+    older Apple account is confirmed on read, from the verified token only."""
+    # Case differs from the stored "parent@example.com": the match is case-insensitive.
+    app = _build_app(
+        _parent_claims(provider="apple.com", token_email="Parent@Example.com"), use_cases
+    )
+    with TestClient(app) as c:
+        response = c.get("/api/v2/parent/profile")
+
+    assert response.status_code == 200
+    assert response.json()["email_confirmed"] is True
+    assert use_cases.confirm_calls == ["parent-1"]
+
+
+@pytest.mark.parametrize(
+    ("token_email", "verified"),
+    [("someone-else@example.com", True), ("parent@example.com", False), (None, True)],
+)
+def test_get_profile_does_not_confirm_apple_email_unless_token_vouches_for_it(
+    use_cases: _FakeUseCases, token_email: str | None, verified: bool
+) -> None:
+    """Apple vouches only for the token's own email: a stored email that differs
+    from it, or a token whose email is unverified, stays unconfirmed."""
+    claims = _parent_claims(
+        provider="apple.com", token_email=token_email, token_email_verified=verified
+    )
+    with TestClient(_build_app(claims, use_cases)) as c:
+        response = c.get("/api/v2/parent/profile")
+
+    assert response.status_code == 200
+    assert response.json()["email_confirmed"] is False
+    assert use_cases.confirm_calls == []
+
+
+def test_get_profile_still_returns_profile_when_apple_confirm_write_fails(
+    use_cases: _FakeUseCases,
+) -> None:
+    async def failing_confirm(parent_id: str) -> dict[str, Any] | None:
+        raise RuntimeError("mongo down")
+
+    use_cases.confirm_parent_email = failing_confirm  # type: ignore[method-assign]
+    app = _build_app(_parent_claims(provider="apple.com"), use_cases)
+    with TestClient(app, raise_server_exceptions=False) as c:
+        response = c.get("/api/v2/parent/profile")
+
+    assert response.status_code == 200
+    assert response.json()["email_confirmed"] is False
+
+
+@pytest.mark.parametrize("provider", [None, "password", "google.com"])
+def test_get_profile_does_not_confirm_email_for_other_providers(
+    use_cases: _FakeUseCases, provider: str | None
+) -> None:
+    app = _build_app(_parent_claims(provider=provider), use_cases)
+    with TestClient(app) as c:
+        response = c.get("/api/v2/parent/profile")
+
+    assert response.json()["email_confirmed"] is False
+    assert use_cases.confirm_calls == []

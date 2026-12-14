@@ -84,3 +84,39 @@ export function waiverPerChildNote(childFirstName: string): string {
   const child = childFirstName.trim() || "this child";
   return `Each child needs their own signed waiver, so this one is for ${child}. Your name is already filled in.`;
 }
+
+/**
+ * Sign in with Apple (App Review Guideline 4): the parent step shows the name
+ * Apple supplied instead of asking for it, and says nothing is missing when
+ * the parent chose not to share one.
+ */
+export function appleNameSummary(profile: { first_name: string; last_name: string }): string {
+  const name = `${profile.first_name} ${profile.last_name}`.replace(/\s+/g, " ").trim();
+  return name ? `Signed in with Apple as ${name}.` : "Signed in with Apple.";
+}
+
+/**
+ * The parent's name when we already know it: the application's parent
+ * profile first, then the account name unless it is only the email fallback.
+ * Prefills the waiver signer (still editable, never auto-signed) so a Sign in
+ * with Apple parent is not made to type a name Apple already gave us.
+ */
+export function knownParentName(
+  profile: { first_name: string; last_name: string },
+  account?: { display_name?: string | null; email?: string | null } | null,
+): string {
+  const fromProfile = `${profile.first_name} ${profile.last_name}`.replace(/\s+/g, " ").trim();
+  if (fromProfile) return fromProfile;
+  const fromAccount = (account?.display_name ?? "").replace(/\s+/g, " ").trim();
+  if (!fromAccount) return "";
+  return fromAccount.toLowerCase() === (account?.email ?? "").trim().toLowerCase() ? "" : fromAccount;
+}
+
+/** Review screen line; an Apple parent who withheld their name is not shown a blank. */
+export function reviewParentLabel(
+  profile: { first_name: string; last_name: string },
+  appleAccount: boolean,
+): string {
+  const name = `${profile.first_name} ${profile.last_name}`.replace(/\s+/g, " ").trim();
+  return name || (appleAccount ? "Signed in with Apple" : "");
+}

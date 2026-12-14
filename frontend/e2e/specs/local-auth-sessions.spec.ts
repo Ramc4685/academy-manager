@@ -22,6 +22,10 @@ test.describe("local authenticated admin session fixes", () => {
   );
   test.slow();
 
+  // Pay first: the submit reads "Send payment link" on a priced class and
+  // "Enroll free" on an unpriced one.
+  const ADD_BUTTON = /^(Send payment link|Enroll free)$/;
+
   test("#503: Add to roster opens instead of crashing the page", async ({ page }) => {
     test.skip(!SESSION_ID, "LOCAL_AUTH_ADMIN_SESSION_ID is required.");
     await signIn(page, ADMIN_EMAIL, ADMIN_PASSWORD, /\/admin/);
@@ -35,12 +39,12 @@ test.describe("local authenticated admin session fixes", () => {
     // whole page was replaced by the root error boundary.
     await expect(page.getByText("Something went wrong")).toHaveCount(0);
     await expect(page.getByTestId("admin-session-detail")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Enroll" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: ADD_BUTTON })).toBeVisible({ timeout: 15_000 });
 
     // The Cancel button is the exact element that used to throw — it must now
     // close the dialog rather than take the page down.
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Enroll" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: ADD_BUTTON })).toHaveCount(0);
     await expect(page.getByTestId("admin-session-detail")).toBeVisible();
   });
 

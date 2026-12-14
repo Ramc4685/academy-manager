@@ -26,7 +26,7 @@ from backend.v2.contexts.billing.application.use_cases.invoice_due_date import (
     BillingSettingsReader,
     resolve_invoice_due_date,
 )
-from backend.v2.contexts.billing.domain.ledger import LedgerInvoice
+from backend.v2.contexts.billing.domain.ledger import LedgerInvoice, invoice_holds_tuition
 from backend.v2.shared.ids import new_ulid
 
 #: Statuses that still count as "this enrollment/period is already billed".
@@ -75,6 +75,32 @@ class EnrollmentBillingTargetReader(Protocol):
     async def load(self, enrollment_id: str, period: str) -> EnrollmentBillingTarget | None: ...
 
 
+class KnownBillingTarget:
+    """A reader that already knows the answer (the row may not exist yet)."""
+
+    def __init__(self, target: EnrollmentBillingTarget) -> None:
+        self._target = target
+
+    async def load(self, enrollment_id: str, period: str) -> EnrollmentBillingTarget | None:
+        return self._target if enrollment_id == self._target.enrollment_id else None
+
+
+async def live_period_invoices(
+    ledger: LedgerRepository, enrollment_id: str, period: str
+) -> list[LedgerInvoice]:
+    """EVERY live invoice for the enrollment-month, newest first."""
+    lister = getattr(ledger, "list_invoices_for_enrollment_period", None)
+    if lister is not None:
+        found: list[LedgerInvoice] = await lister(
+            enrollment_id, period, statuses=_LIVE_INVOICE_STATUSES
+        )
+        return found
+    newest = await ledger.get_invoice_for_enrollment_period(
+        enrollment_id, period, statuses=_LIVE_INVOICE_STATUSES
+    )
+    return [newest] if newest is not None else []
+
+
 class BillEnrollmentPeriodCommand(BaseModel):
     model_config = {"frozen": True}
 
@@ -110,13 +136,22 @@ class BillEnrollmentPeriod:
         # Checked before the enrollment is priced: resolving a first month stamps a
         # CONSUMED proration snapshot, and burning one for a period that is already
         # invoiced would make the monthly run treat that month as charged (#724).
-        existing = await self._ledger.get_invoice_for_enrollment_period(
-            cmd.enrollment_id,
-            cmd.period,
-            statuses=_LIVE_INVOICE_STATUSES,
-        )
-        if existing is not None:
-            raise ValueError("this enrollment is already invoiced for that period")
+        # A gear-only invoice does not bill the month, and a blank draft (an
+        # earlier attempt that died before its tuition line landed, or one an
+        # admin opened to fill in) is filled in here: refusing on either left
+        # the month unbilled for good (G1/G3).
+        # EVERY live invoice for the month, not just the newest: a gear invoice
+        # or a blank draft added after the month's tuition must not hide it.
+        live = await live_period_invoices(self._ledger, cmd.enrollment_id, cmd.period)
+        blank_draft: LedgerInvoice | None = None
+        for existing in live:
+            existing_lines = await self._ledger.get_lines_for_invoice(existing.invoice_id)
+            if invoice_holds_tuition(
+                (line.line_type for line in existing_lines), total_cents=existing.total_cents
+            ):
+                raise ValueError("this enrollment is already invoiced for that period")
+            if blank_draft is None and existing.status == "draft" and not existing_lines:
+                blank_draft = existing
 
         target = await self._enrollments.load(cmd.enrollment_id, cmd.period)
         if target is None:
@@ -130,6 +165,9 @@ class BillEnrollmentPeriod:
             # already prorated at checkout also lands here — its tuition was charged
             # then, so there is nothing left for this month to bill.
             raise ValueError("this enrollment has no monthly price to bill")
+
+        if blank_draft is not None:
+            return await self._add_tuition(blank_draft.invoice_id, target, cmd.period)
 
         now = self._now()
         due_date = await resolve_invoice_due_date(
@@ -167,11 +205,15 @@ class BillEnrollmentPeriod:
             created = await self._ledger.create_invoice(
                 draft, lines=[], idempotency_key=f"{idempotency_key}-{invoice_id}"
             )
+        return await self._add_tuition(created.invoice_id, target, cmd.period)
 
+    async def _add_tuition(
+        self, invoice_id: str, target: EnrollmentBillingTarget, period: str
+    ) -> dict[str, Any]:
         result = await self._add_line.execute(
             AddInvoiceLineCommand(
-                invoice_id=created.invoice_id,
-                description=target.tuition_description or tuition_line_description(cmd.period),
+                invoice_id=invoice_id,
+                description=target.tuition_description or tuition_line_description(period),
                 line_type="tuition",
                 quantity=1,
                 unit_amount_cents=target.monthly_price_cents,
@@ -180,7 +222,7 @@ class BillEnrollmentPeriod:
         if target.monthly_discount_cents > 0:
             result = await self._add_line.execute(
                 AddInvoiceLineCommand(
-                    invoice_id=created.invoice_id,
+                    invoice_id=invoice_id,
                     description=target.discount_description or "Discount",
                     line_type="discount",
                     quantity=1,

@@ -182,7 +182,7 @@ async def test_full_month_waiver_still_records_row(db, acad) -> None:
 
 @pytest.mark.asyncio
 async def test_first_month_proration_with_amount_off(db, acad) -> None:
-    # Same scenario as the existing proration test: 3/9 classes remain.
+    # Same scenario as the existing proration test: 4 classes from the join date.
     clock = _fixed_clock(datetime(2026, 5, 18, 22, 0, tzinfo=UTC))
     await _seed_session_student_enrollment(
         db, acad, billing_start=datetime(2026, 5, 18, 15, 0, tzinfo=UTC)
@@ -195,9 +195,9 @@ async def test_first_month_proration_with_amount_off(db, acad) -> None:
     invoice = await _monthly_invoice(db, acad, "2026-05")
     assert invoice is not None
     # Mon+Fri May: 9 dates, the month sells 8 classes.
-    # net_prorated = (10_000 - 4_000) * 3/8 = 2_250
-    assert invoice["total_cents"] == 2_250
-    assert invoice["balance_due_cents"] == 2_250
+    # net_prorated = (10_000 - 4_000) * 4/8 = 3_000
+    assert invoice["total_cents"] == 3_000
+    assert invoice["balance_due_cents"] == 3_000
 
 
 @pytest.mark.asyncio

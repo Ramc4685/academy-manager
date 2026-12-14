@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { SwitchAcademyLink } from "@/components/academy-hub/switch-academy-link";
+
 /**
  * App-wide 404. Friendly copy with a single recovery action — no internal
  * routing details exposed.
@@ -21,6 +23,7 @@ export default function NotFound() {
         >
           Go home
         </Link>
+        <SwitchAcademyLink className="mt-3 block text-sm font-medium text-blue-600 hover:underline" />
       </div>
     </main>
   );

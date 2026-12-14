@@ -15,7 +15,13 @@ import { queryKeys } from "@/lib/query/keys";
 import { StopAllClassesDialog } from "@/components/admin/enrollment/stop-all-classes-dialog";
 import type { StudentTab } from "@/lib/admin/student-tabs";
 
-import { shortDate } from "./family-view";
+import {
+  enrollmentDateParts,
+  enrollmentsEndedLast,
+  isEnrollmentEnded,
+  shortDate,
+  type EnrollmentDatePart,
+} from "./family-view";
 
 const STATUS_CHIP: Record<string, { variant: ChipVariant; label: string }> = {
   active: { variant: "enrolled", label: "Active" },
@@ -24,6 +30,27 @@ const STATUS_CHIP: Record<string, { variant: ChipVariant; label: string }> = {
   withdrawn: { variant: "expired", label: "Withdrawn" },
 };
 
+/** "Joined Sep 3 · Billing from Oct 1" as <time> elements; nothing when no date was recorded. */
+function EnrollmentDates({ parts, testId }: { parts: EnrollmentDatePart[]; testId: string }) {
+  if (parts.length === 0) return null;
+  return (
+    <div className="text-xs text-rally-muted" data-testid={testId}>
+      {parts.map((p, i) => (
+        <span key={p.label}>
+          {i > 0 ? " · " : ""}
+          {p.label} <time dateTime={p.iso}>{p.text}</time>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** "$70.00/mo", or "was $70.00/mo" on a class the child has left. */
+function priceLabel(price: number | null | undefined, ended: boolean): string {
+  if (price == null) return "—";
+  return `${ended ? "was " : ""}${formatCents(price)}/mo`;
+}
+
 function studentHref(studentId: string, tab?: StudentTab): Route {
   const base = `/admin/students/${encodeURIComponent(studentId)}`;
   return (tab ? `${base}?tab=${tab}` : base) as Route;
@@ -31,15 +58,19 @@ function studentHref(studentId: string, tab?: StudentTab): Route {
 
 export function StudentsPanel({
   students,
+  today,
   isOwner,
   onBillPeriod,
 }: {
   students: FamilyStudent[];
+  /** The academy-local day (view.today): dates outside its year show the year. */
+  today: string;
   isOwner: boolean;
   onBillPeriod: (enrollmentId: string) => void;
 }) {
   const isPhone = useIsPhone();
   const queryClient = useQueryClient();
+  const currentYear = Number(today.slice(0, 4));
   const [billingChange, setBillingChange] = useState<
     FamilyStudent["enrollments"][number] | null
   >(null);
@@ -155,7 +186,9 @@ export function StudentsPanel({
                       secondary={<div>No classes</div>}
                     />,
                   ]
-                : s.enrollments.map((e, idx) => {
+                : enrollmentsEndedLast(s.enrollments).map((e, idx) => {
+                    const ended = isEnrollmentEnded(e);
+                    const dates = enrollmentDateParts(e, currentYear);
                     const chip = STATUS_CHIP[e.status] ?? {
                       variant: "pending" as const,
                       label: e.status,
@@ -167,11 +200,12 @@ export function StudentsPanel({
                       <PhoneListRow
                         key={e.enrollment_id}
                         data-testid={`enrollment-row-${e.enrollment_id}`}
+                        className={ended ? "opacity-60" : undefined}
                         title={s.name}
                         href={studentHref(s.student_id)}
                         primary={
                           <span className="font-mono text-sm font-semibold tabular-nums text-rally-ink">
-                            {price != null ? `${formatCents(price)}/mo` : "—"}
+                            {priceLabel(price, ended)}
                           </span>
                         }
                         secondary={
@@ -187,6 +221,10 @@ export function StudentsPanel({
                                 ? ` · resumes ${shortDate(e.resume_on)}`
                                 : ""}
                             </div>
+                            <EnrollmentDates
+                              parts={dates}
+                              testId={`enrollment-dates-${e.enrollment_id}`}
+                            />
                             {(e.override_price_cents != null || e.recurring_discount) && (
                               <div>
                                 {e.override_price_cents != null ? "Saved override, not charged" : ""}
@@ -243,7 +281,9 @@ export function StudentsPanel({
                     <span className="text-rally-muted">no classes</span>
                   </li>,
                 ]
-              : s.enrollments.map((e, idx) => {
+              : enrollmentsEndedLast(s.enrollments).map((e, idx) => {
+                  const ended = isEnrollmentEnded(e);
+                  const dates = enrollmentDateParts(e, currentYear);
                   const chip = STATUS_CHIP[e.status] ?? {
                     variant: "pending" as const,
                     label: e.status,
@@ -254,7 +294,9 @@ export function StudentsPanel({
                     <li
                       key={e.enrollment_id}
                       data-testid={`enrollment-row-${e.enrollment_id}`}
-                      className="grid gap-1 py-2 text-sm md:grid-cols-[minmax(0,1fr)_auto_auto_auto] md:items-center md:gap-4"
+                      className={`grid gap-1 py-2 text-sm md:grid-cols-[minmax(0,1fr)_auto_auto_auto] md:items-center md:gap-4 ${
+                        ended ? "opacity-60" : ""
+                      }`}
                     >
                       <div className="min-w-0">
                         <Link
@@ -274,10 +316,14 @@ export function StudentsPanel({
                             · resumes {shortDate(e.resume_on)}
                           </span>
                         )}
+                        <EnrollmentDates
+                          parts={dates}
+                          testId={`enrollment-dates-${e.enrollment_id}`}
+                        />
                       </div>
                       <Chip variant={chip.variant} label={chip.label} />
                       <span className="text-rally-ink">
-                        {price != null ? `${formatCents(price)}/mo` : "—"}
+                        {priceLabel(price, ended)}
                         {e.override_price_cents != null && (
                           <span className="text-xs text-rally-muted"> (saved override, not charged)</span>
                         )}

@@ -166,6 +166,8 @@ class BootstrapAcademy:
             "timezone": command.timezone,
             "sport": command.sport,
             "status": "active",
+            "public_page": {"directory_listed": True},
+            "directory_listing_independent": True,
             "owner_email": str(command.owner_email),
             "created_at": now,
             "updated_at": now,
