@@ -23,6 +23,9 @@ from backend.v2.contexts.billing.application.use_cases.admin_payment_ops import 
 from backend.v2.contexts.billing.infrastructure.mongo_billing_ledger_repo import (
     MongoBillingLedgerRepository,
 )
+from backend.v2.contexts.billing.infrastructure.mongo_enrollment_billing_target import (
+    MongoEnrollmentBillingTargetReader,
+)
 from backend.v2.contexts.billing.infrastructure.mongo_payment_repo import MongoPaymentRepository
 
 pytestmark = pytest.mark.asyncio
@@ -186,3 +189,23 @@ async def test_a_genuinely_free_class_stays_free(real_db, acad) -> None:
     [snapshot] = await _first_month_snapshots(real_db, "enr-free")
     assert snapshot["proration_ratio"] == "4/4"
     assert snapshot["final_amount_cents"] == 0
+
+
+async def test_a_staff_roster_add_prices_an_empty_month_without_storing_anything(
+    real_db, acad
+) -> None:
+    """The pay-first hold's pricing call: $0 is "nothing due", and nothing is frozen."""
+    await _seed_class(real_db, "no-dec", end_date=ENDS_IN_NOVEMBER)
+    reader = MongoEnrollmentBillingTargetReader(real_db, clock=lambda: RUN_AT)
+
+    target = await reader.load_unsaved(
+        enrollment_id="enr-held",
+        session_id="no-dec",
+        student_id="kid-held",
+        parent_id="parent-held",
+        joined_at=JOINED,
+        period=PERIOD,
+    )
+
+    assert target.monthly_price_cents == 0
+    assert await _first_month_snapshots(real_db, "enr-held") == []

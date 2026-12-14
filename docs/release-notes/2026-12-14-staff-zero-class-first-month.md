@@ -9,8 +9,9 @@ PR: TBD
 - The "Add to roster" dialog keeps Add enabled when it shows the schedule error. Adding the student no longer gives the month away, and staff can still set up a roster before the schedule is ready.
 
 ## Deploy notes
-None. No migration and no settings change.
+No migration and no settings change. Billing can still change without staff doing anything. A student added earlier this month to a class that had no dates has a stale $0 record, and staff told the family nothing was due. If the class now has dates, the first daily new-enrollment run after deploy invoices that month from the join date and emails the family, or sends the autopay pre-charge notice. Before deploying, check who that affects with a read-only count. Count `billing_calculation_snapshots` rows where `calculation_type` is `FIRST_MONTH_PRORATION`, `status` is `CONSUMED`, `proration_ratio` is `"0/0"`, `enrollment_id` is set, and `billing_period_label` is the current month.
 
 ## Risk / rollback
-- Students added before this release to a class with no dates that month have a stale $0 record. After deploy and a schedule fix, the next run bills that month from the student's join date. If the monthly run for that month has already happened, use "Bill this month".
+- Staff adds and parent registration now behave differently on purpose. A parent's zero-quote month stays closed even if dates are added later, because checkout marks it settled. A staff-added month with no dates stays open and is billed once a date appears. Don't change one to match the other.
+- If the month's regular run already happened before the schedule was fixed, use "Bill this month".
 - Rollback: revert the PR.

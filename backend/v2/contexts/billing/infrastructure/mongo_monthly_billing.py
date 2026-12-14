@@ -1692,8 +1692,9 @@ def _tuition_line_description(period: str, snapshot: BillingCalculationSnapshot 
     (#730). Two families paying $70 for the same five dates must not read two
     different explanations of what the $70 bought.
 
-    ``snapshot is None`` is only the prior-consumed month, whose tuition was
-    charged (and described) in an earlier run and is billed at zero here.
+    ``snapshot is None`` is the prior-consumed month, whose tuition was
+    charged (and described) in an earlier run and is billed at zero here, or a
+    first month with no class scheduled, which is left unpriced.
     """
     if snapshot is None:
         return f"Monthly tuition {period}"
@@ -1933,6 +1934,7 @@ async def resolve_monthly_charge(
     per-meeting rule, and the ``billing_calculation_snapshots`` row that later
     withdrawal and cancellation credits are measured against. Resolving a period
     STAMPS that snapshot, so call it only for a charge you are about to write.
+    A first month with no class scheduled stamps nothing and prices at zero.
     """
     # The class fee FOR THIS MONTH: the stored fee, unless the owner scheduled
     # a plan price change that covers this class and month (PR 26). With no
