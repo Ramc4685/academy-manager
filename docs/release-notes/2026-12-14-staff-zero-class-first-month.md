@@ -1,6 +1,6 @@
 # Staff roster adds no longer freeze a free first month when a class has nothing scheduled
 
-PR: TBD
+PR: #1290
 
 ## What changed
 - When staff added a student ("send payment link" or "enroll free") to a class with no date in that month, the monthly billing path saved the first month as priced at $0 (ratio 0/0). Every later run replayed that $0, so the month stayed free even after staff fixed the schedule, and "Bill this month" said there was no monthly price to bill. Now a first month with no scheduled class is left unbilled and unpriced. Once the schedule has dates, the next monthly run or "Bill this month" prices it normally.
