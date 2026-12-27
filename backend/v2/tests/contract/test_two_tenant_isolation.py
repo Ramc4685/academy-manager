@@ -51,7 +51,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import os
 import re
 import uuid
 import warnings
@@ -62,6 +61,12 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
+
+from backend.v2.tests.contract.scratch_database import (
+    real_mongo_url,
+    scratch_database,
+    skip_without_mongod,
+)
 
 # ---------------------------------------------------------------------------
 # Tenants and actors
@@ -681,12 +686,6 @@ def _seed_docs(academy: str) -> dict[str, list[dict[str, Any]]]:
 # ---------------------------------------------------------------------------
 
 
-def _mongo_url() -> str:
-    return (
-        os.environ.get("V2_MONGO_URL") or os.environ.get("MONGO_URL") or "mongodb://127.0.0.1:27017"
-    )
-
-
 class _EmailTokenVerifier:
     """Stands in for Firebase: the bearer token IS the verified email."""
 
@@ -777,36 +776,20 @@ def env() -> Iterator[Env]:
     from backend.v2.migrations import runner
     from backend.v2.shared.config import get_settings
 
-    url = _mongo_url()
-    name = f"zz_tenant_isolation_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    url = real_mongo_url()
+    skip_without_mongod(url)
 
-    async def _setup() -> str | None:
+    async def _setup(name: str) -> None:
         client: AsyncIOMotorClient[Any] = AsyncIOMotorClient(url, serverSelectionTimeoutMS=1500)
         try:
-            try:
-                await client.admin.command("ping")
-            except Exception as exc:
-                return f"no reachable mongod at {url}: {exc}"
             database = client[name]
             for module in runner._discover_migrations():
                 await module.up(database)
             for academy in (A, B):
                 for collection, docs in _seed_docs(academy).items():
                     await database[collection].insert_many(docs)
-            return None
         finally:
             client.close()
-
-    async def _teardown() -> None:
-        client: AsyncIOMotorClient[Any] = AsyncIOMotorClient(url, serverSelectionTimeoutMS=1500)
-        try:
-            await client.drop_database(name)
-        finally:
-            client.close()
-
-    skip_reason = asyncio.run(_setup())
-    if skip_reason is not None:
-        pytest.skip(skip_reason)
 
     class _PausedScheduler(main_module.AsyncIOScheduler):  # type: ignore[misc,name-defined]
         """Jobs are registered exactly as in production but never fire here."""
@@ -817,14 +800,18 @@ def env() -> Iterator[Env]:
     overrides = {
         "V2_ENV": "test",
         "V2_MONGO_URL": url,
-        "V2_MONGO_DB": name,
         "V2_SAAS_MODE": "true",
         "V2_TENANCY_MODE": "multi_academy",
         "V2_PLATFORM_BASE_DOMAIN": PLATFORM_DOMAIN,
         "V2_ALLOW_STATIC_TENANT_PARENT_WIRING": "true",
         "V2_RUN_MIGRATIONS_ON_BOOT": "false",
     }
-    with pytest.MonkeyPatch.context() as mp:
+    with (
+        scratch_database(url, "tenant_isolation") as name,
+        pytest.MonkeyPatch.context() as mp,
+    ):
+        asyncio.run(_setup(name))
+        mp.setenv("V2_MONGO_DB", name)
         for key, value in overrides.items():
             mp.setenv(key, value)
         mp.setattr(main_module, "FirebaseTokenVerifier", _EmailTokenVerifier)
@@ -840,7 +827,6 @@ def env() -> Iterator[Env]:
             sync_client.close()
         finally:
             get_settings.cache_clear()
-            asyncio.run(_teardown())
 
 
 @pytest.fixture(scope="module")

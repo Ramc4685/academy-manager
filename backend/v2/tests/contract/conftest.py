@@ -16,6 +16,12 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
+from backend.v2.tests.contract.scratch_database import (
+    real_mongo_url,
+    scratch_database,
+    skip_without_mongod,
+)
+
 
 @pytest_asyncio.fixture
 async def db() -> AsyncIterator[object]:
@@ -91,55 +97,28 @@ async def other_acad():
 # ---------------------------------------------------------------------------
 
 
-def _real_mongo_url() -> str:
-    import os
-
-    return (
-        os.environ.get("V2_MONGO_URL") or os.environ.get("MONGO_URL") or "mongodb://127.0.0.1:27017"
-    )
-
-
 @pytest.fixture(scope="session")
 def _real_mongo_database() -> Iterator[tuple[str, str]]:
     import asyncio
-    import os
-    import uuid
 
     from motor.motor_asyncio import AsyncIOMotorClient
 
     from backend.v2.migrations import runner
 
-    url = _real_mongo_url()
-    name = f"zz_contract_real_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    url = real_mongo_url()
+    skip_without_mongod(url)
 
-    async def _setup() -> str | None:
+    async def _migrate(name: str) -> None:
         client: AsyncIOMotorClient[Any] = AsyncIOMotorClient(url, serverSelectionTimeoutMS=1500)
         try:
-            try:
-                await client.admin.command("ping")
-            except Exception as exc:  # any failure means "no mongod here"
-                return f"no reachable mongod at {url}: {exc}"
-            database = client[name]
             for module in runner._discover_migrations():
-                await module.up(database)
-            return None
+                await module.up(client[name])
         finally:
             client.close()
 
-    async def _teardown() -> None:
-        client: AsyncIOMotorClient[Any] = AsyncIOMotorClient(url, serverSelectionTimeoutMS=1500)
-        try:
-            await client.drop_database(name)
-        finally:
-            client.close()
-
-    skip_reason = asyncio.run(_setup())
-    if skip_reason is not None:
-        pytest.skip(skip_reason)
-    try:
+    with scratch_database(url, "contract_real") as name:
+        asyncio.run(_migrate(name))
         yield url, name
-    finally:
-        asyncio.run(_teardown())
 
 
 @pytest_asyncio.fixture
