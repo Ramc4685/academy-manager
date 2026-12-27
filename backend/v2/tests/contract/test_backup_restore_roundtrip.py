@@ -9,7 +9,6 @@ workflow installs both and runs this file.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -18,6 +17,7 @@ import pytest
 from pymongo import MongoClient
 
 from backend.scripts import backup_restore as br
+from backend.v2.tests.contract.scratch_database import real_mongo_url, scratch_database
 
 pytestmark = pytest.mark.skipif(
     shutil.which("mongodump") is None or shutil.which("mongorestore") is None,
@@ -26,13 +26,6 @@ pytestmark = pytest.mark.skipif(
 
 ACADEMY = "drill-academy"
 OTHER = "drill-other-academy"
-
-
-def _real_mongo_url() -> str:
-    """Same resolution as ``conftest._real_mongo_url`` (the ``real_db`` server)."""
-    return (
-        os.environ.get("V2_MONGO_URL") or os.environ.get("MONGO_URL") or "mongodb://127.0.0.1:27017"
-    )
 
 
 async def _seed(db: Any) -> None:
@@ -67,24 +60,21 @@ async def _seed(db: Any) -> None:
     )
 
 
-def _restore_db_name(source: str) -> str:
-    return f"{source}_restore"
-
-
 async def test_backup_restore_verify_round_trip(
     real_db: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     await _seed(real_db)
-    _round_trip(real_db.name, tmp_path, capsys)
+    with scratch_database(real_mongo_url(), "restore") as target:
+        _round_trip(real_db.name, target, tmp_path, capsys)
 
 
-def _round_trip(source: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def _round_trip(
+    source: str, target: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """The blocking part (subprocesses, files, sync client) kept out of the event loop."""
-    url = _real_mongo_url()
-    target = _restore_db_name(source)
+    url = real_mongo_url()
     env = {"MONGO_URL": url, "SCRATCH_MONGO_URL": url}
     client: MongoClient[Any] = MongoClient(url, serverSelectionTimeoutMS=2000)
-    client.drop_database(target)
     try:
         assert br.main(["backup", "--db", source, "--out-dir", str(tmp_path)], environ=env) == 0
         archives = sorted(tmp_path.glob(f"*{br.ARCHIVE_SUFFIX}"))
@@ -125,5 +115,4 @@ def _round_trip(source: str, tmp_path: Path, capsys: pytest.CaptureFixture[str])
             handle.write(b"tampered")
         assert br.main(restore, environ=env) == br.EXIT_REFUSED
     finally:
-        client.drop_database(target)
         client.close()

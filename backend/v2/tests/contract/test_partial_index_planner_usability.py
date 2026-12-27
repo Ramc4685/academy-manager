@@ -18,8 +18,6 @@ runnable without one. CI always has one.
 
 from __future__ import annotations
 
-import os
-import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
@@ -28,6 +26,11 @@ import pytest
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 
 from backend.v2.migrations import runner
+from backend.v2.tests.contract.scratch_database import (
+    real_mongo_url,
+    scratch_database,
+    skip_without_mongod,
+)
 
 #: Partial indexes that exist only to enforce uniqueness and are never a
 #: lookup key, with the reason. Each entry must still exist (a stale entry
@@ -276,31 +279,18 @@ HOT_SHAPED_LOOKUPS: list[tuple[str, dict[str, Any], set[str]]] = [
 ]
 
 
-def _mongo_url() -> str:
-    return (
-        os.environ.get("V2_MONGO_URL") or os.environ.get("MONGO_URL") or "mongodb://127.0.0.1:27017"
-    )
-
-
 @pytest.fixture
 async def db() -> AsyncIterator[AsyncIOMotorDatabase[Any]]:
-    client: AsyncIOMotorClient[Any] = AsyncIOMotorClient(
-        _mongo_url(), serverSelectionTimeoutMS=1500
-    )
-    try:
-        await client.admin.command("ping")
-    except Exception as exc:  # any failure means "no mongod here"
-        pytest.skip(f"no reachable mongod at {_mongo_url()}: {exc}")
-    name = f"zz_planner_usability_{os.getpid()}_{uuid.uuid4().hex[:8]}"
-    assert name not in await client.list_database_names()
-    database = client[name]
-    try:
-        for module in runner._discover_migrations():
-            await module.up(database)
-        yield database
-    finally:
-        await client.drop_database(name)
-        client.close()
+    url = real_mongo_url()
+    skip_without_mongod(url)
+    with scratch_database(url, "planner_usability") as name:
+        client: AsyncIOMotorClient[Any] = AsyncIOMotorClient(url, serverSelectionTimeoutMS=1500)
+        try:
+            for module in runner._discover_migrations():
+                await module.up(client[name])
+            yield client[name]
+        finally:
+            client.close()
 
 
 async def _partial_indexes(
