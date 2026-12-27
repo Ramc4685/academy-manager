@@ -1,6 +1,6 @@
 # Backend tests no longer leave databases behind on the local MongoDB
 
-PR: TBD
+PR: #1297
 
 ## What changed
 - Tests that build a throwaway database on a real MongoDB dropped it in teardown. A test that hit the 120s timeout, or a run that was killed, never reached teardown, so the database stayed. One developer machine had collected 839 of them (about 350,000 files), which slowed MongoDB and made more tests time out.
